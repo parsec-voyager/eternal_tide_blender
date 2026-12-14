@@ -1292,8 +1292,13 @@ def settle(obj, camera_world, budget=BUILD_BUDGET, view=None, flying=False):
         ratio = float(fades[1] if fades else setting(settings, "fine"))
         step = level_step(lattice)
         soon_h = h * math.exp(rate * EARLY_TIME)
-        for k in wanted_levels(lattice, world, settings, soon_h, 2.0 * exact_from * soon_h, below):
-            if k > wanted[-1] and drawn(lattice, k, first) and len(early) < EARLY_MOST:
+        # Every level from the finest wanted now to the finest wanted then, the soonest first: those wanted then
+        # alone, in a dive faster than their range in EARLY_TIME, left out the next few, each built only once wanted
+        # and a tick late (the Godot host's headset, 65 levels a second: its finest levels unbuilt through the whole
+        # dive, 14 December 2026)
+        soon = wanted_levels(lattice, world, settings, soon_h, 2.0 * exact_from * soon_h, below)
+        for k in range(wanted[-1] + 1, (soon[-1] if soon else wanted[-1]) + 1):
+            if drawn(lattice, k, first) and len(early) < EARLY_MOST:
                 cell = lattice.cell_sizes(world, [k - step], below)[k - step]
                 early[k] = max(0.0, math.log(ratio * cell / h) / rate) if cell > 0.0 else EARLY_TIME
     state.early = early

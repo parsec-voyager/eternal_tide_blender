@@ -2221,6 +2221,25 @@ def crossing(obj, start_world, end_world):
     h1 = float(height(world, lifted(world, map_point(obj, end_world), lift, nA), nA))
     ground = ground_height(obj, world, start)
     standoff = 0.0
+    # At the bottom only (no diving left): above it auto scale shrinks the drone as it nears the ground (below)
+    bottom = ground is not None and loop_factor(obj, 2.0) == 1.0
+    # With 3D tiles, where the step itself first meets them, whatever its way (Tileset.step_meets_ground()): the
+    # ground under its start taken as level across it missed a slope rising ahead, and a fast drone went into a
+    # mountainside (the Godot host's Earth at 1000 newtons, 14 December 2026). As its distances along it, world units.
+    tiles = tiles_of(obj)
+    if ground is not None and ground > 0.0 and tiles is not None and tiles.last_draw:
+        s = map_scale(world)
+        origin = origin_meters(world, lift)
+        a_m = origin + np.asarray(start, dtype=float) / s
+        b_m = origin + np.asarray(map_point(obj, end_world), dtype=float) / s
+        hit = tiles.step_meets_ground(tiles.last_draw, a_m, b_m)
+        if hit is not None:
+            standoff = drone_clip_start() if bottom else 0.0
+            h0 = hit * s * scale - standoff
+            h1 = (hit - float(np.linalg.norm(b_m - a_m))) * s * scale - standoff
+            if h0 > 0.0 >= h1:
+                return h0, h1
+            standoff = 0.0
     if ground is not None:
         level = h0 - ground
         h0, h1 = ground, h1 - level
@@ -2251,7 +2270,11 @@ def floor_of(obj, p=None):
     world = world_of(obj)
     s = map_scale(world)
     world_per_map_unit = float(np.linalg.norm(world_vector(obj, (1.0, 0.0, 0.0))))
-    floor = share * clip_reach() / (world_per_map_unit * s)
+    # (by the lens clip as it is, but never past its rest: auto scale sizes the drone by its height and the clip goes
+    # with the drone's scale, so a lens made longer than the height can't be kept off the ground; the floor followed it
+    # up, lifted the drone, grew with it, and the drone went up kilometers (the Godot host's Earth, the user's flight
+    # of 14 December 2026). Made longer, the lens cuts into the ground, as it's meant to)
+    floor = share * min(clip_reach(), rest_clip_reach()) / (world_per_map_unit * s)
     if p is not None:
         floor = min(floor, FLOOR_MOST * base_height(obj, world, p) / s)
     return floor
@@ -2385,6 +2408,19 @@ def clip_reach():
     clip_start away can be inside the clip at the frame's corners. 0 without the camera."""
     data = _camera_frame()
     return 0.0 if data is None else data.clip_start * _corner[1]
+
+
+def rest_clip_reach():
+    """How far the drone camera's lens clip reaches at its rest (world units): the scene's default_clip_start at the
+    camera's scale (as flight.py sets it with lens clip untouched), out to the clip plane's corners. 0 without the
+    camera."""
+    import bpy
+    data = _camera_frame()
+    camera = bpy.data.objects.get("Drone_Camera")
+    if data is None or camera is None:
+        return 0.0
+    rest = bpy.context.scene.control_settings.default_clip_start
+    return rest * camera.matrix_world.to_scale().z * _corner[1]
 
 
 def view_tangents():

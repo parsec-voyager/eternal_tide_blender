@@ -889,6 +889,39 @@ class Tile:
             self.boxes = (frame, low, high, whole)
         return self.boxes
 
+    def first_hit(self, origin, direction, reach):
+        """Where a step from origin (meters from the tile's center) along direction (a unit vector) first meets the
+        tile's triangles, no further than reach (meters along it), or None. Only the triangles whose boxes overlap the
+        step's own are tried: a step along the ground, nearly level, passes most of a tile's boxes by ground()'s test,
+        which holds a line to a stretch of the tile's depth across up, not to the step's length."""
+        V, T = self.mesh
+        if not len(T) or not reach > 0.0:
+            return None
+        frame, low, high, (whole_low, whole_high) = self.triangle_boxes()
+        o2, d2 = frame @ origin, frame @ direction
+        end = o2 + reach * d2
+        lo, hi = np.minimum(o2, end), np.maximum(o2, end)
+        if (hi < whole_low).any() or (lo > whole_high).any():
+            return None
+        near = ((low <= hi) & (high >= lo)).all(axis=1)
+        if not near.any():
+            return None
+        tri = T[near]
+        v0 = V[tri[:, 0]].astype(np.float64)
+        e1 = V[tri[:, 1]].astype(np.float64) - v0
+        e2 = V[tri[:, 2]].astype(np.float64) - v0
+        p = np.cross(direction, e2)
+        det = np.einsum("ij,ij->i", e1, p)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        s = origin - v0
+        u = np.einsum("ij,ij->i", s, p) * inv
+        q = np.cross(s, e1)
+        v = (q @ direction) * inv
+        t = np.einsum("ij,ij->i", e2, q) * inv
+        hit = ok & (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1.0 + 1e-9) & (t >= 0.0) & (t <= reach)
+        return float(t[hit].min()) if hit.any() else None
+
     def nearest(self, point, limit):
         """The distance from point (meters from the tile's center) to the nearest of the tile's triangles, and that
         nearest point (from the tile's center), if it's under limit, else (inf, None): only the triangles whose boxes
@@ -1081,6 +1114,22 @@ def line_meets_boxes(point, direction, centers, axes, halves):
     with np.errstate(divide="ignore", invalid="ignore"):
         a, b = (-halves - start) / along, (halves - start) / along
     return np.minimum(a, b).max(axis=1) <= np.maximum(a, b).min(axis=1)
+
+
+def segment_meets_boxes(point, direction, reach, centers, axes, halves):
+    """Whether the stretch of the line from point along direction (a unit vector) out to reach meets each box:
+    line_meets_boxes() held to that stretch"""
+    start = np.einsum("ijk,ik->ij", axes, point - centers)
+    along = axes @ direction
+    with np.errstate(divide="ignore", invalid="ignore"):
+        a, b = (-halves - start) / along, (halves - start) / along
+    # (a side the line runs along: in or out by where it starts)
+    flat = along == 0.0
+    a = np.where(flat, np.where(np.abs(start) <= halves, -np.inf, np.inf), a)
+    b = np.where(flat, np.where(np.abs(start) <= halves, np.inf, -np.inf), b)
+    enter = np.maximum(np.minimum(a, b).max(axis=1), 0.0)
+    leave = np.minimum(np.maximum(a, b).min(axis=1), reach)
+    return enter <= leave
 
 
 def to_background():
@@ -2457,6 +2506,29 @@ class Tileset:
         if math.isfinite(behind):
             return behind, found
         return None, None
+
+    def step_meets_ground(self, draw_list, start, end):
+        """Where a step from start to end (meters) first meets the drawn tiles, as the distance along it from start, or
+        None (a hole among them as well: a stand-in is drawn there). The step's own stretch tried against each tile's
+        box and triangles (Tile.first_hit()), whatever its way: the ground under its start, taken as level across it,
+        missed a slope rising ahead (the Godot host's Earth at 1000 newtons, 14 December 2026)."""
+        step = np.asarray(end, dtype=float) - np.asarray(start, dtype=float)
+        reach = float(np.linalg.norm(step))
+        if not (reach > 0.0 and math.isfinite(reach)):
+            return None
+        idx, centers, axes, halves = self.ground_boxes(draw_list)
+        if not idx:
+            return None
+        direction = step / reach
+        first = None
+        for k in np.nonzero(segment_meets_boxes(start, direction, reach, centers, axes, halves))[0]:
+            tile = self.tiles.get(idx[k])
+            if tile is None:
+                continue
+            t = tile.first_hit(np.asarray(start, dtype=float) - tile.center, direction, reach)
+            if t is not None and (first is None or t < first):
+                first = t
+        return first
 
     def hole_ground(self, fallbacks, point, direction):
         """ground() where the drawn tiles have a hole: of the stand-in drawn there, the one with a hole whose footprint
