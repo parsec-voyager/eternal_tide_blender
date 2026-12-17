@@ -739,8 +739,8 @@ def camera_exact(world, camera):
 # ----- a level's pieces round a point -----
 
 class SubstitutionPieces(parts.LaidOut):
-    """A level's pieces round the corner nearest center (map units) out to radius of its cells (the mean distance from
-    it to its neighbors), from level (a surface_substitution.Level of this world), as parts.LaidOut lays them out, in the
+    """A level's pieces round the corner nearest center (map units) out to radius of its cells (the mean length of the
+    level's edges found round it), from level (a surface_substitution.Level of this world), as parts.LaidOut lays them out, in the
     level's own units (the mesh's times phi^d) from that corner, origin() in the map; or with an infinite radius,
     every corner and edge level has"""
 
@@ -767,10 +767,12 @@ class SubstitutionPieces(parts.LaidOut):
             middle = int(np.argmin(np.linalg.norm(near.places - center, axis=1)))
         self.middle_place = near.places[middle]
         points = (near.places - self.middle_place) / level.scale
-        # Within radius of the mean step from the middle corner to its neighbors
-        nb = near.neighbors[middle]
-        nb = nb[nb >= 0]
-        step = float(np.mean(np.linalg.norm(points[nb], axis=1))) if len(nb) else 1.0
+        # Within radius of the mean step: the mean length of every edge found, not the middle corner's to its neighbors
+        # (a girih level's corners' edges differ: from one corner's, a build's reach came some 27% further or shorter
+        # by which corner was nearest, its pieces 60% more or fewer: the engine's tests/piece_size_live.gd, 17 December
+        # 2026; a rhomb level's edges are all one length, as before)
+        ends = near.edges
+        step = float(np.mean(np.linalg.norm(points[ends[:, 1]] - points[ends[:, 0]], axis=1))) if len(ends) else 1.0
         inner = np.linalg.norm(points, axis=1) <= radius * step
         inner[middle] = True
         edges = near.edges[inner[near.edges[:, 0]] & inner[near.edges[:, 1]]]
