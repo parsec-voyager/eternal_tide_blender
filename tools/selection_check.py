@@ -19,6 +19,7 @@ the Mac's. Each flight must show:
 Prints each flight's selections and scales, then CHECK passed or CHECK FAILED with why; exits 1 on a failure.
 """
 import csv
+import glob
 import json
 import os
 import subprocess
@@ -27,8 +28,9 @@ import tempfile
 
 BLENDER = os.environ.get("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
 HERE = os.path.dirname(os.path.abspath(__file__))
-TEMPLATE = os.path.expanduser("~/Library/CloudStorage/ProtonDrive-parsec_voyager@pm.me-folder/blender/"
-                              "eternal_return.blend")
+# The user's template map in their cloud-synced Blender folder, found by pattern so the account name isn't written here
+TEMPLATE = next(iter(sorted(glob.glob(os.path.expanduser(
+    "~/Library/CloudStorage/ProtonDrive-*-folder/blender/eternal_return.blend")))), "eternal_return.blend")
 MAKE = """
 import bpy, sys
 if "--from-scratch" in sys.argv:
