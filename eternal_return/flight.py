@@ -1842,12 +1842,15 @@ class FlightFeatures:
             lens_log_scale = dict_controls["lens_clip"]**self._modal_interval
 
             if bounded:
-                lens_distance = self._selected_obj_diff_vector.length - drone_camera.data.clip_start
+                # Bounded by the selected object's distance as auto scale measures it: along its Split Axes, if on
+                # (the core's lens_clip(), which Godot flies by; the whole way until 21 December 2026)
+                reach = self.get_auto_scale_distance(self._selected_obj_diff_vector)
+                lens_distance = reach - drone_camera.data.clip_start
                 lens_log_distance = lens_distance - (lens_distance / lens_log_scale)
                 new_length = drone_camera.data.clip_start + lens_log_distance
 
                 bounded_buffer = 0.01
-                upper_bound = self._selected_obj_diff_vector.length * (1 - bounded_buffer)
+                upper_bound = reach * (1 - bounded_buffer)
 
                 if upper_bound > lower_bound and selected_obj != drone_obj:
                     if dict_controls["lens_clip"] > 1.0 or new_length <= upper_bound:
