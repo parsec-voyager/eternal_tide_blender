@@ -45,6 +45,8 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   `tools/checks/` (`keep_near.py`, `lattice_near.py`, `giant_pieces.py`, `mesh_lattice.py`, `cells.py`, `below.py`;
   `face_grids.py` for grid sizing; `subdivision_check.py`; `below_after_loop.py`).
 - **Draw handlers, timers or draw order:** the real operator in a UI Blender (below): frame stepping hides them.
+- **Drivers, or anything a build or edit script writes into maps' drivers:** `tools/checks/drivers_valid.py` on the
+  maps, with the add-on and with `--factory-startup` (a driver that errors once is switched off for the session).
 - A Blender-only look or feel issue may wait until the user flies Blender; when one turns up, it's a test gap like
   any other.
 
@@ -100,6 +102,12 @@ Gotchas:
 - A traceback is never "just one": a rare failed build once switched a map into a slow mode for the rest of the
   flight. Read what the failure switches.
 - Limits: Workbench at 640x360, scripted sticks, no frame rate.
+- Blender 5.2's `Region.active_panel_category` is read-only and unsupported headless: the sidebar's tab can't be
+  switched by a script.
+- A handler wrapped by a decorator with `*args` is handed the scene and the depsgraph (Blender hands a handler the
+  scene alone only if its function takes one argument): an add-on handler once failed every frame that way, no
+  stick reaching the drone, while the harness's own wrappers hid it. Fly something that runs the handlers unwrapped
+  and look for "Error in bpy.app.handlers" in the output before calling a build ready.
 
 ## Fly by the Core
 
@@ -133,6 +141,31 @@ engine"; bugs found in it are still fixed. It needs a Blender restart after an i
   collection over millions of cached objects once froze a flight 1.3 s and cost 3.4 s of a start; the flight now
   freezes the heap after each collection (`background.hold_heap()`, from flight start to end), so full collections
   scan only what's new. `faulthandler.dump_traceback_later` and macOS's `sample <pid>` show where threads wait.
+
+## The Earth's frame rate in Blender
+
+The tiles' loader is documented at the top of `eternal_return/tiles3d.py`. What its tuning found (November 2026, on
+the fanless M1 Air):
+
+- Free flight from place to place, not a dive, is the test: a dive streams little. Downtown Tokyo at 40 to 600 m
+  among the towers is the hardest case.
+- The frame was CPU-bound on the main thread right at the vsync line: a warm Mac, or another app busy beside it,
+  pushed every frame over. Two idle-spinning processes alone cost 1.4 ms a frame; the loader's threads run at
+  macOS's utility quality of service (`to_background()`).
+- The tree of tiles grew by thousands of nodes a second of flight (2 GB in five minutes) until it was pruned past
+  `NODES`.
+- Google's quota (200 tile requests a second) is the limit in a city: spend requests well rather than open more
+  connections (`RATE`). A tile arriving between a selection's walk and its trim was dropped and asked for again (up
+  to 11 times): wanted tiles are marked needed. Order: the ground first, then the coarsest on screen, then nearest
+  the view's middle measured at the parent (siblings together). A tileset's root tile comes with it (`ROOT_TILES`).
+- Motion (`tiles_motion`, on by default): a tile crossing the screen fast (`MOTION_SHARP` pixels a frame) refines
+  only into children already loaded, the drone's own ground excepted. The one visible trade-off: detail fills in as
+  the drone slows.
+- Drawing costs about 5.5 microseconds a tile; a tile's upload 0.25 to 0.94 ms by its texture's size (Blender makes
+  textures only from float buffers).
+- Known: auto scale steps of 1.5 to 4 times in one draw some seconds into a dive, as finer tiles replace coarser
+  ground under the drone (about 100 m higher or lower).
+- Each test Blender that loads the Earth is a billed Google session: count them.
 
 ## Controllers
 
@@ -187,3 +220,6 @@ engine repo's `docs/testing.md`.
 - 12-01 a new helper took an existing function's name and compiled -> CI's `defined_twice` check.
 - 12-01 tick-speed changes checked frame-stepped only let a realtime floor gap in -> realtime runs for tick changes.
 - 12-10 Fly by the Core read a stale `matrix_world` at flight start -> `matrix_basis`; the MOVED scenario.
+- 12-21 the fog's distance driver divided by Clip Start unguarded, which reads 0 without the add-on, its "Division
+  by Zero in Driver" in every planning run of a surface map unexamined -> `tools/checks/drivers_valid.py`, both
+  ways (an error message in a tool's output is read, not taken for noise).

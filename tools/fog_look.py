@@ -99,8 +99,10 @@ def add_driver(socket, index, expression, variables):
 # The fog's distance, driven: the scene's fog_distance, the same share of the way to where the view ends as with lens
 # clip at rest (the scene's Clip Start times 100,000: the add-on's solid_sky.fog_distance(), which Solid mode's fog and
 # the Godot host draw by too), so the fog grows and shrinks with the drone and with its lens clip and always hides
-# the view's end. Never 0, which would divide by 0 and switch the driver off for the session.
-FOG_DISTANCE_DRIVER = "max(0.000001, f * e / (c * 100000))"
+# the view's end. Neither the result nor the divisor is ever 0: a driver that divides by 0 once is switched off for
+# the session, and Clip Start reads 0 where the add-on isn't loaded (--factory-startup: no control_settings). max()'s
+# guard first, since the expression evaluator's max() returns its first argument when a comparison fails (NaN).
+FOG_DISTANCE_DRIVER = "max(0.000001, f * e / (max(0.000001, c) * 100000))"
 
 
 def drive_fog_distance(socket, scene):

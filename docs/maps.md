@@ -58,6 +58,8 @@ the user's cloud folder and `~/blender_tests`, found by the drone mesh's name in
 `~/blender_batch/<edit name>`. Dry run, report to the user, then `--save` once they approve (a save syncs to the
 cloud).
 
+Re-saving every map uploads some 20 GB to the cloud: do it once, at the end of a batch of changes.
+
 Listing the cloud folder has at times been refused to processes an agent starts (reading a named file worked): check
 with `ls` first. When it's refused, the cloud half of a batch runs from a script the user starts in their own
 Terminal (a dry run, then `--save` on no errors, logging to files the agent can read).
@@ -135,8 +137,17 @@ camera's location NaN for one evaluation.
 
 - The simple-expression evaluator's `min()` and `max()` return the first argument when the comparison fails, as it
   always does with NaN: write `max(0.000001, v)`, not `max(v, 0.000001)`. Clamp inputs with `min(L, max(-L, x))`.
-- Guard every divisor and log argument themselves, not only the result.
+- Guard every divisor and log argument themselves, not only the result. A property only the add-on registers (the
+  scene's `control_settings`) reads 0 in a Blender without the add-on (`--factory-startup`): the fog's distance
+  driver divided by its Clip Start that way until 21 December 2026. (It never reached a flight: with the add-on
+  loaded Clip Start is at least 0.000001, and a driver switched off isn't saved switched off.)
+- Check a map's drivers with `tools/checks/drivers_valid.py`, run both with the add-on and with `--factory-startup`.
+  Without the add-on, a driver reading one of its properties is off whatever its expression (named, not a fault);
+  it fails only if its expression errors with those properties read as 0.
 - Non-finite results are stored as 0 without invalidating; floor, comparisons and pow of NaN don't error.
+- An object driven to follow the camera (a geometry nodes "eye" empty) makes every geometry nodes tree that reads
+  it run again on each `view_layer.update()`: move such objects once a frame from a handler instead (the fractal
+  maps went from 24 to 37 fps).
 - A driver expression is cut to 255 characters (it then fails `is_simple_expression`): share sub-results through
   driven custom properties on another object. In Blender 5, a Geometry Nodes modifier input's driver path is
   `modifiers["M"].properties.inputs.Socket_N.value`.
