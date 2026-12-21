@@ -3,7 +3,9 @@
 The working rules for every AI agent in this repo. The project's shared rules (working with the user, git, the
 to-do list, testing, the headset) are in the engine repo's `AGENTS.md`, `~/workspaces/eternal_tide/AGENTS.md`: they
 apply here too, and the one to-do list, `TODO.md`, lives there. What's personal to the user or their machine (private
-folders' paths) stays in each agent's own global config.
+folders' paths) stays in each agent's own global config. This checkout's pushes go through the engine repo's
+`tools/git-hooks/pre-push` (`git config core.hooksPath ~/workspaces/eternal_tide/tools/git-hooks`): its
+private-details check; never `git push --no-verify`.
 
 ## The add-on
 
