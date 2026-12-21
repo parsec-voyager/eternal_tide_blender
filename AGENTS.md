@@ -22,6 +22,10 @@ folders' paths) stays in each agent's own global config.
   `flight.FlightFeatures`) reads controllers through SDL2 (`controls.py`) on a 0.01 s timer; the HUD's gimbals read
   gamepads through SDL's gamepad mapping (`gamepad.read_gimbal_inputs`).
 - Match the code style: descriptive docstrings, comments that explain why, module-level globals for drone objects.
+- `eternal_return/mouse_move.py` (a mouse jiggler, left out of the extension's build) is the user's: it keeps the
+  laptop awake while they fly (a controller's input doesn't count as activity). Never delete or move it. More
+  generally, a loose script nothing imports may be one the user runs by hand: ask about that file by name rather than
+  folding it into a list of dead code.
 - Godot's ports behave exactly as the add-on's features do; improvements are proposals to the user.
 - `docs/`: [docs/testing.md](docs/testing.md) (what to run for a change, the flight harness, Fly by the Core,
   measuring Blender's frame time, controllers, the harness's gaps) and [docs/maps.md](docs/maps.md) (building and
