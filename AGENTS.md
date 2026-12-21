@@ -23,13 +23,18 @@ folders' paths) stays in each agent's own global config.
   gamepads through SDL's gamepad mapping (`gamepad.read_gimbal_inputs`).
 - Match the code style: descriptive docstrings, comments that explain why, module-level globals for drone objects.
 - Godot's ports behave exactly as the add-on's features do; improvements are proposals to the user.
+- `docs/`: [docs/testing.md](docs/testing.md) (what to run for a change, the flight harness, Fly by the Core,
+  measuring Blender's frame time, controllers, the harness's gaps) and [docs/maps.md](docs/maps.md) (building and
+  editing maps, keeping the user's changes, mass changes, loops and wraps without a jump, drivers, sky and fog). Keep
+  them current like this file.
 
 ## Building and installing
 
 - Build and install with `eternal_return/install.sh` (Blender's `extension build` and `extension install-file`).
   Run it yourself after verified, committed changes, without asking the user or reminding them to; an open Blender
-  keeps the old code until it's restarted. Tests install into a test profile (`tools/install_test.sh`), never the
-  user's own.
+  keeps the old code until it's restarted. The installed copy is in
+  `~/Library/Application Support/Blender/5.2/extensions/user_default/eternal_return`. Tests install into a test
+  profile (`tools/install_test.sh`), never the user's own.
 - A new core: `tools/update_core_wheel.sh` (no argument: the Mac wheel from the core's working tree, for
   development; `vX.Y.Z`: every platform's wheel from that core release), then the wheels' names in
   `blender_manifest.toml`, an install, and the tests below.
@@ -39,7 +44,8 @@ folders' paths) stays in each agent's own global config.
 
 ## Testing in Blender
 
-Blender runs the lighter set (since 2026-12-14): its tests guard that it works, not how its flights feel.
+Blender runs the lighter set (since 2026-12-14): its tests guard that it works, not how its flights feel. The detail
+is in [docs/testing.md](docs/testing.md).
 
 - After any add-on code change or a new core wheel, the smoke flight, real time so the core's decisions run:
   `MODES=dive DIVE=8 BACK=4 tools/keeping_up.sh <out> ~/blender_tests/tile_object/tile_monkey.blend
@@ -57,6 +63,9 @@ Blender runs the lighter set (since 2026-12-14): its tests guard that it works, 
 - Flying (`er.fly`) needs the Blender window, a viewport and a game controller, so it can't run headless.
 
 ## Working with Blender
+
+The detail (where the build scripts are, keeping the user's changes, mass changes, the rules for loops, wraps and
+drivers, sky and fog) is in [docs/maps.md](docs/maps.md).
 
 - Run Blender headless by its full path: `/Applications/Blender.app/Contents/MacOS/Blender -b <file.blend> --python
   <script.py>` (`blender` is only the user's shell alias). Add `--factory-startup` if the user's add-ons shouldn't
