@@ -2,8 +2,8 @@
 turns and (CARRIER=grow) grows as the timeline plays, as a drone riding on something animated, for Fly by the Core
 (core_flight.CoreDrone.ride()) against the add-on's own flight. CARRIER in the environment: move (an empty, moved 6, -4,
 3 and turned 60 degrees in 2 s), grow (the same, to 1.5 times the size), vertex (the Drone parented to a vertex of a
-mesh that moves so), still (an empty turned and half the size, which doesn't move, the Drone's own scale twice the
-world's in it), let_go (move, and the Drone let go after a second, where it is)."""
+mesh that moves so), bone (to an armature's bone), still (an empty turned and half the size, which doesn't move, the
+Drone's own scale twice the world's in it), let_go (move, and the Drone let go after a second, where it is)."""
 import math
 import os
 
@@ -20,8 +20,20 @@ def setup(m):
     if KIND == "vertex":
         data = bpy.data.meshes.new("Carrier")
         data.from_pydata([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)], [], [(0, 1, 2)])
+    if KIND == "bone":
+        data = bpy.data.armatures.new("Carrier")
     carrier = bpy.data.objects.new("Carrier", data)
     scene.collection.objects.link(carrier)
+    if KIND == "bone":
+        active = bpy.context.view_layer.objects.active
+        bpy.context.view_layer.objects.active = carrier
+        bpy.ops.object.mode_set(mode='EDIT')
+        bone = data.edit_bones.new("Bone")
+        bone.head, bone.tail = (0.0, 0.0, 0.0), (0.0, 1.0, 0.5)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        # (the selection as it was)
+        carrier.select_set(False)
+        bpy.context.view_layer.objects.active = active
     # (out of the click's way: the harness selects by name, a ray would hit the mesh)
     carrier.hide_select = True
     if KIND == "still":
@@ -41,6 +53,8 @@ def setup(m):
     drone.parent = carrier
     if KIND == "vertex":
         drone.parent_type, drone.parent_vertices = 'VERTEX', (0, 0, 0)
+    elif KIND == "bone":
+        drone.parent_type, drone.parent_bone = 'BONE', "Bone"
     bpy.context.view_layer.update()
     # Kept where it was: by the parent's inverse, as Blender's Object (Keep Transform) does it, or for the one that
     # doesn't move, by its own transform, which is then in a space half the world's size

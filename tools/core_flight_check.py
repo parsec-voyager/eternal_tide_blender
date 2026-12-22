@@ -142,6 +142,7 @@ MORE = {
                                          {"t": 1.7, "pitch": -0.4, "roll": 0.8}, {"t": 3.0, "roll": 0.6}],
                          duration=3.0, probes=("replay_exact", "drone_physics"), env=PHYSICS(gravity=-9.81)),
     "parented_moves": RIDE("move"), "parented_grows": RIDE("grow"), "parented_vertex": RIDE("vertex"),
+    "parented_bone": RIDE("bone"),
     "parented_still": RIDE("still"), "parented_let_go": RIDE("let_go"),
     # Auto scale by the ride, as by the flight
     "parented_auto_scale": RIDE("move", settings={"auto_scale": True, "auto_scale_max_at_start": False}, sticks=CLICK),
