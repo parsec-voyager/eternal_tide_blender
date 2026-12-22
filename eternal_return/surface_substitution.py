@@ -1896,6 +1896,10 @@ COVER_SHARE = 0.999
 # split_along(): at most this many pieces a polygon in a band, and bands
 MAX_PIECES = 64
 MAX_BANDS = 8
+# ... and none nearer a polygon's ends than this share of its length: what that would take off is rounding alone. (Bars
+# start at their tiles' corners, where every band has a cut: a piece 1e-16 of a tile long was drawn there or not by the
+# last digit of a hypot, and its normal, no more than rounding, gave the whole level its lift: the core's END.)
+CUT_END = 1e-9
 
 
 def bar_span(motif, kind, mirror):
@@ -2033,10 +2037,11 @@ def split_along(corners, counts, spacing, seen, step, span=math.inf):
     further out twice as long: band j reaches 4^j step (r,) from there (the camera's distance has grown fourfold by
     then, and a piece may be twice as long). The cuts are whole multiples of each band's length along the direction,
     so a bar's core and its strips (parallel, the same tile's camera point and lengths) are cut in the same places and
-    meet without cracks: (corners, counts, the row each piece came from). Rows whose spacing is infinite (or longer
-    than they are) stay whole: those whose spacing is at least span (no polygon is longer) are left out before
-    anything is worked out for them, which is every bar of a level a few loops down, where the surface is flat to
-    far under the pieces' allowance (finding that out a polygon at a time was a tenth of a deep build)."""
+    meet without cracks, but none within CUT_END of a polygon's end: (corners, counts, the row each piece came from).
+    Rows whose spacing is infinite (or longer than they are) stay whole: those whose spacing is at least span (no
+    polygon is longer) are left out before anything is worked out for them, which is every bar of a level a few loops
+    down, where the surface is flat to far under the pieces' allowance (finding that out a polygon at a time was a tenth
+    of a deep build)."""
     r, k = corners.shape[:2]
     with np.errstate(invalid="ignore"):
         maybe = np.flatnonzero(np.isfinite(spacing) & (spacing > 0.0) & (spacing < span) & np.isfinite(step))
@@ -2094,7 +2099,8 @@ def split_along(corners, counts, spacing, seen, step, span=math.inf):
     if not cut_rows:
         return corners, counts, np.arange(r)
     which, at = np.concatenate(cut_rows), np.concatenate(cut_at)
-    inside = (at > l0[which]) & (at < h0[which])
+    end = CUT_END * (h0 - l0)
+    inside = (at > (l0 + end)[which]) & (at < (h0 - end)[which])
     which, at = which[inside], at[inside]
     if not len(which):
         return corners, counts, np.arange(r)
