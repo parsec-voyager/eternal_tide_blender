@@ -50,7 +50,8 @@ def rig(frame):
     if camera is not None:
         out["clip"] = [float(camera.data.clip_start) / out["drone_scale"], float(camera.data.clip_end) / out["drone_scale"]]
         lens = camera.data
-        out["lens"] = {"lens": float(lens.lens), "sensor": float(lens.sensor_width), "fit": str(lens.sensor_fit),
+        out["lens"] = {"lens": float(lens.lens), "sensor": float(lens.sensor_width),
+                       "sensor_height": float(lens.sensor_height), "fit": str(lens.sensor_fit),
                        "aspect": scene.render.resolution_x / max(scene.render.resolution_y, 1)}
         out["camera_rotation"] = list((rotation(frame).transposed() @ rotation(camera.matrix_world)).to_quaternion())
         if drone is not None:
