@@ -89,9 +89,8 @@ def frame(t, frame_count, m, scene):
         height = abs(matrix.translation.z - floor.matrix_world.translation.z)
         mapping = m.mandelbrot.mapping_of(floor)
         offset = m.mandelbrot.world_offset(scene)
-        re, im, bits = mapping.c_at((matrix.translation.x + offset[0], matrix.translation.y + offset[1]))
-        entry["c"] = f"{re:#x} {im:#x} {bits}"
-        entry["zoom"] = mapping.log2_units() + math.log2(entry["scale"])
+        entry["c"] = mapping.place.c_at((matrix.translation.x + offset[0], matrix.translation.y + offset[1]))
+        entry["zoom"] = mapping.place.log2_units() + math.log2(entry["scale"])
     if height is not None:
         entry["height"] = height / entry["scale"]
         entry["depth"] = float(scene.get(m.odometer.UNIT_KEY, 0.0)) + math.log2(entry["scale"])
