@@ -144,8 +144,8 @@ def wrap_pivot(surroundings):
     is. A sphere or surface map's there is its center, which zoom and orbit go about (Surroundings.measure()): as far
     off as the map is deep, 1e60 units over an endless plane, and the drone, wrapped to there, had no place left in the
     map, its camera at NaN. The add-on's is the map's object, the anchor's point, near the drone. With nothing selected
-    the core's is the origin of the coordinates as they are, which Keep Drone at Origin keeps the drone near, so it
-    never wrapped once the world had moved: the add-on's is the world's first."""
+    the core's is the origin of the coordinates as they are, elsewhere once Keep Drone at Origin has moved the world: the
+    add-on's is the world's first."""
     selected = surroundings.selected
     if selected is None:
         return tuple(-x for x in bpy.context.scene.drone_rig.world_offset)
