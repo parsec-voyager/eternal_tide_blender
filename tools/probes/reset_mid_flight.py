@@ -4,7 +4,9 @@ operators, flight.ER_OT_ResetScale / ER_OT_ResetLocations, run as the button run
 next frame put its own drone back on the rig, undoing it (its scale, or its place in the world the reset moved).
 
 Before the flight, the world is moved off its first coordinates (flight.move_world_origin(), as Keep Drone at Origin
-moves it), so Reset Locations has something to move back. RESET (scale or locations, default locations) and RESET_AT
+moves it), so Reset Locations has something to move back. The scene is evaluated after that move and after the reset,
+as Blender has by the add-on's next tick: without it the add-on's own flight took the drone's places from before each
+move, and the two flights stood the move (6.2) apart, a drift that was the probe's alone. RESET (scale or locations, default locations) and RESET_AT
 (seconds, default 0.8) from the environment. Each frame (after its evaluation), the drawn camera's place from the
 Target object (world units) and the Drone's scale; prints a RESET summary line: both just before the reset, the frame
 after it and at the end, and the world offset after.
@@ -20,6 +22,7 @@ STATE = {"done": False, "before": None, "after": None, "end": None}
 
 def setup(m):
     m.move_world_origin(bpy.context.scene, (5.0, -3.0, 2.0))
+    bpy.context.view_layer.update()
 
 
 def measure(m):
@@ -42,6 +45,7 @@ def frame(t, frame_count, m, scene):
                 pass
 
         operator.execute(Button(), bpy.context)
+        bpy.context.view_layer.update()
         STATE["done"] = True
 
 
