@@ -4,9 +4,10 @@ a few seconds, for tools/core_flight_check.py's map flights.
     Blender -b --factory-startup --python tools/make_test_maps.py -- <folder>
 
 It writes <folder>/sphere/sphere_cube.blend (a sphere map, no planet), <folder>/darb_surface/darb_torus.blend (a torus
-made endless by Tile Selected Object, its own faces) and <folder>/mandelbrot/mandelbrot_exact.blend, the places
-core_flight_check.py reads with TEST_MAPS=<folder>. They fly as the maps of ~/blender_tests do, not the same numbers:
-compare flights over one set of maps. Blender needs PySDL2 and the core's wheel to be found (the add-on's own wheels).
+made endless by Tile Selected Object, its own faces), <folder>/plane/endless_plane.blend (an endless plane, deep under
+its top) and <folder>/mandelbrot/mandelbrot_exact.blend, the places core_flight_check.py reads with TEST_MAPS=<folder>.
+They fly as the maps of ~/blender_tests do, not the same numbers: compare flights over one set of maps. Blender needs
+PySDL2 and the core's wheel to be found (the add-on's own wheels).
 """
 import os
 import sys
@@ -83,6 +84,27 @@ def make_torus():
     save("darb_surface", "darb_torus.blend")
 
 
+def make_plane():
+    """An endless plane, one square face with nothing on its floor, 200 levels under the top made up for it and off its
+    middle: the map's center, its mesh's origin, is some 1e60 units from the drone"""
+    from eternal_return import designs, surface
+    scene = fresh_scene()
+    mesh = bpy.data.meshes.new("Plane Source")
+    mesh.from_pydata([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)], [], [(0, 1, 2, 3)])
+    source = bpy.data.objects.new("Plane Source", mesh)
+    obj = bpy.data.objects.new("EndlessPlane", None)
+    for made in (source, obj):
+        scene.collection.objects.link(made)
+    source.hide_viewport = source.hide_render = source.hide_select = True
+    obj[surface.PROPERTY] = {"rho": 1.0, "window": 1.25, "floor_cells": 4.0, "factor": 2, "endless": {"seed": 0}}
+    obj[surface.SOURCE] = source
+    obj[surface.STATE] = "0 0 0 0 0"     # (level 0, the vertex 0)
+    surface.retop(obj, surface.world_of(obj), 200)
+    config(obj, "Plane config", designs.scaling_config(2))
+    aim((0.0, -3.0, 1.5), (0.0, 0.0, 0.0))
+    save("plane", "endless_plane.blend")
+
+
 def make_mandelbrot():
     from eternal_return import designs, mandelbrot
     scene = fresh_scene()
@@ -95,5 +117,5 @@ def make_mandelbrot():
     save("mandelbrot", "mandelbrot_exact.blend")
 
 
-for make in (make_sphere, make_torus, make_mandelbrot):
+for make in (make_sphere, make_torus, make_plane, make_mandelbrot):
     make()

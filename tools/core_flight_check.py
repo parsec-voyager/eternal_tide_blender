@@ -10,7 +10,7 @@ with other settings (LONGER: the scale held at its least without a loop), and so
 coordinates before the flight (MOVED). And the flights the core left to the add-on, or flew without some of what it
 does, until 22 December 2026 (MORE): recorded inputs (each replayed after it: tools/probes/replay_exact.py), a parented
 drone (tools/probes/parented.py), the ground, an object that moves over the drone, the Camera control's limits, Scale
-Camera off, and the altitude with nothing selected.
+Camera off, and Wrap and the altitude with nothing selected.
 
 With --baseline <repo>, the add-on's flight is also flown by another checkout's add-on (the commit before, say) and
 compared to this one's with the switch off: they must match exactly.
@@ -60,6 +60,9 @@ MAPS = {
                   {"start": {"click_select": "DarbTorus", "look_at": [0.0, -60.0859430858067, 8.782375786985668],
                              "track": True}, "duration": 20.0, "sticks": DIVE(1.0)}),
     "sphere_dive": (f"{TESTS}/sphere/sphere_cube.blend", SPHERE),
+    "plane_dive": (f"{TESTS}/plane/endless_plane.blend",
+                   {"start": {"click_select": "EndlessPlane", "look_at": [0.0, 0.0, 0.0], "track": True},
+                    "duration": 8.0, "sticks": DIVE(0.6)}),
     "earth_dive": (f"{TESTS}/sphere/earth/earth.blend", SPHERE),
     "gems_dive": (f"{TESTS}/gem_galaxy/gem_galaxy.blend", f"{TESTS}/gem_galaxy/flights/gems_dive.json"),
     # A Mandelbrot floor: its config's auto scale to the mesh, loops by 2 about the point below, the floor's mapping
@@ -82,6 +85,13 @@ MAPS = {
 RECORDED = {"darb_record": "darb_dive", "sphere_record": "sphere_dive", "mandelbrot_record": "mandelbrot_dive"}
 for _name, _dive in RECORDED.items():
     MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=8.0, other_settings={"record": True}))
+# The same dives with Wrap turned on once the map is clicked, whose config turns it off (tools/probes/
+# settings_change.py), and no Pivot: its ranges are about the map's object, the anchor's point, near the drone. The core
+# measured them from the map's center, as far off as the map is deep: a sphere's dive jumped about and got a tenth as
+# deep, and over the endless plane, 200 levels deep, the camera was at NaN.
+WRAPPED = {"sphere_wrapped": "sphere_dive", "plane_wrapped": "plane_dive"}
+for _name, _dive in WRAPPED.items():
+    MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=8.0))
 # Recorded scenarios flown again with Camera Tilt changed from 90 to 60 degrees halfway (tools/probes/tilt_change.py),
 # name: (the scenario, its duration, its sticks in place of its own or None, more probes). Orbiting about the drone's
 # axes (the camera's), the yaw stick turns the drone about the camera's Z, which the tilt turns: a flight by the core
@@ -116,6 +126,8 @@ TURNS = [{"t": 0.0, "throttle": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0}, {"t
 RECORD = {"other_settings": {"record": True}}
 RIDE = lambda carrier, **more: dict({"probes": ("parented",), "env": {"CARRIER": carrier}, "sticks": TURNS,
                                      "duration": 3.0}, **more)
+# (Wrap turned on once the flight's click is made, its config having turned it off: tools/probes/settings_change.py)
+WRAP = {"SETTINGS": json.dumps({"wrap": True, "wrap_custom_pivot": False})}
 PHYSICS = lambda **physics: {"DRONE_PHYSICS": json.dumps(physics)}
 # Flights of their own, name: their plan (settings, sticks, duration, other_settings, start: START's unless given), the
 # control_axes they map, probes, and what the probes read from the environment
@@ -164,6 +176,11 @@ MORE = {
                                  {"t": 4.6, "camera": 1.0}], "axes": {"camera": "7", "lens_clip": "none"}},
     "scale_camera_off": {"settings": {"scale_camera": False}, "duration": 1.0,
                          "sticks": CLICK + [{"t": 0.0, "scale": 0.0}, {"t": 0.05, "scale": 0.8}]},
+    # Wrap with nothing selected, the world moved: about the world's first origin, so every place of a flight (they're
+    # in its coordinates) is within 10 of it, but for a frame's flight. (A wrap a frame apart puts the two flights a
+    # range apart there.)
+    "wrap_nothing": dict(NOTHING, sticks=CLICK + [{"t": 0.1, "throttle": 0.0}, {"t": 0.2, "throttle": 1.0}],
+                         duration=4.0, probes=("world_moved", "settings_change"), env=WRAP),
     "altitude_moved": dict(NOTHING, sticks=CLICK + [{"t": 0.1, "throttle": 0.0}, {"t": 0.2, "throttle": 0.5}],
                            duration=2.0, probes=("world_moved",)),
 }
@@ -242,6 +259,12 @@ def other(a, b):
     return f"camera's own scale {camera:.2%}; readouts at the end {ends}"
 
 
+def span(log):
+    """The least and most of a flight's places along each axis (world units)"""
+    axes = zip(*(frame["location"] for frame in log["frames"][20:]))
+    return ", ".join(f"{min(axis):.1f} to {max(axis):.1f}" for axis in axes)
+
+
 def replayed(addon, core):
     """What tools/probes/replay_exact.py said of each flight's recording, if they were recorded"""
     return "".join(f"; replayed, {whose}: {log['replay']}" for whose, log in (("add-on", addon), ("core", core))
@@ -300,9 +323,10 @@ def fly_map(name, path, plan, work, baseline):
     plan_path = os.path.join(work, name + ".json")
     with open(plan_path, "w") as f:
         json.dump(plan, f)
-    probes = ("replay_exact",) if name in RECORDED else ()
-    addon = fly(REPO, scene, plan_path, os.path.join(work, name + "_addon"), False, probes)
-    core = fly(REPO, scene, plan_path, os.path.join(work, name + "_core"), True, probes)
+    probes = ("replay_exact",) if name in RECORDED else ("settings_change",) if name in WRAPPED else ()
+    env = WRAP if name in WRAPPED else None
+    addon = fly(REPO, scene, plan_path, os.path.join(work, name + "_addon"), False, probes, env)
+    core = fly(REPO, scene, plan_path, os.path.join(work, name + "_core"), True, probes, env)
     if addon is None or core is None:
         print(f"CHECK {name}: a flight failed")
         return None
@@ -322,7 +346,8 @@ def fly_map(name, path, plan, work, baseline):
                  f"{end_a.get('zoom', 0):.4g}/{end_c.get('zoom', 0):.4g}")
     line += replayed(addon, core)
     if baseline:
-        before = fly(os.path.abspath(baseline), scene, plan_path, os.path.join(work, name + "_baseline"), False, probes)
+        before = fly(os.path.abspath(baseline), scene, plan_path, os.path.join(work, name + "_baseline"), False, probes,
+                     env)
         same = before is not None and before["frames"] == addon["frames"]
         line += f"; switch off against the baseline: {'the same' if same else 'DIFFERENT'}"
     print(line, flush=True)
@@ -388,6 +413,8 @@ def main():
             line += f"; tilt, add-on/core: {addon['tilt']} / {core['tilt']}"
         if name in MORE:
             line += "; " + other(addon, core)
+        if env is WRAP:
+            line += f"; places, add-on/core: {span(addon)} / {span(core)}"
         line += replayed(addon, core)
         if args.baseline:
             before = fly(os.path.abspath(args.baseline), scene, plan, os.path.join(work, name + "_baseline"), False,

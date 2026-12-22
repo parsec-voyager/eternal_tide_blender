@@ -138,6 +138,20 @@ def size_of(matrix):
     return abs(float(np.linalg.det(matrix[:3, :3]))) ** (1.0 / 3.0)
 
 
+def wrap_pivot(surroundings):
+    """Where the add-on measures Wrap's ranges from with no Pivot set (flight.FlightFeatures.get_wrap_pivot()), where
+    that isn't what the core takes, else None. The core's is the selection's origin, right for an object, whose own it
+    is. A sphere or surface map's there is its center, which zoom and orbit go about (Surroundings.measure()): as far
+    off as the map is deep, 1e60 units over an endless plane, and the drone, wrapped to there, had no place left in the
+    map, its camera at NaN. The add-on's is the map's object, the anchor's point, near the drone. With nothing selected
+    the core's is the origin of the coordinates as they are, which Keep Drone at Origin keeps the drone near, so it
+    never wrapped once the world had moved: the add-on's is the world's first."""
+    selected = surroundings.selected
+    if selected is None:
+        return tuple(-x for x in bpy.context.scene.drone_rig.world_offset)
+    return tuple(selected.matrix_world.translation) if surroundings.anchored is not None else None
+
+
 def held_limits(control_settings, camera_scale):
     """The scale's limits as the add-on keeps them on a scene of plain objects (flight.FlightFeatures.fly_tick() and
     scale()), put into the core's settings (control_settings, the scene_settings() group, changed in place): min_scale
@@ -336,6 +350,8 @@ class CoreDrone:
         self.flight(False)
         if self.scene is None:
             return
+        # (Looked at again at the first frame, which has the selection)
+        self.stale = True
 
         # The drone where the rig has it, going on as it was: its velocity in the world's axes, its clip planes and
         # lens clip, its camera's own size (the camera control's)
@@ -353,12 +369,14 @@ class CoreDrone:
         self.camera_matrix = camera_matrix.copy()
         self.shown = None
 
-    def flight(self, surface, hold=None):
+    def flight(self, surface, hold=None, pivot=None):
         """The core's Scene for the scene's settings as they are now, made again when they've changed (Keep Drone at
         Origin's offset among them: a wrap's pivot is in the scene's first coordinates), and with surface, a map whose
         world loops selected (is_map()): a surface map's flight, the scene's loop off. Looked at when they're stale (a
         new selection's config) or surface or hold changed, else every SETTINGS_EVERY frames, for the panel's changes.
         A change the core can't fly (a setting out of its range) keeps the last Scene, and says why (error).
+
+        pivot is where Wrap's ranges are measured from with no Pivot set (wrap_pivot()), None for the core's own.
 
         hold, on such a map, is where the host can't loop it now (flight.FlightFeatures.core_held_limits(): Loop off,
         a sphere's globe, 3D tiles past their detail, the surface out of sight): (the least scale the add-on's own
@@ -398,11 +416,15 @@ class CoreDrone:
         if surface and held:
             control_settings["min_scale"] = 0.0 if least is None else control_settings["min_scale"]
             control_settings["max_scale"] = UNBOUNDED if most is None else control_settings["max_scale"]
+        offset = tuple(scene.drone_rig.world_offset)
+        if pivot is not None and control_settings["wrap"] and not control_settings["wrap_custom_pivot"]:
+            # (the Pivot is in the scene's first coordinates)
+            control_settings["wrap_custom_pivot"] = True
+            control_settings["wrap_pivot"] = [x + o for x, o in zip(pivot, offset)]
         # (The limits are the Drone's own scale's, in its parent's space: the core's drone has the world's)
         control_settings["min_scale"] *= self.parent_scale
         control_settings["max_scale"] *= self.parent_scale
         settings = json.dumps(settings)
-        offset = tuple(scene.drone_rig.world_offset)
         surface = surface and not held
         key = (settings, offset, surface)
         if key == self.key:
@@ -433,7 +455,7 @@ class CoreDrone:
         """A frame of dt seconds flown by the controller's raw axes, the selection measured through surroundings; with
         surface, a map whose world loops selected, held at hold's limits where the host can't loop it (flight());
         controls, by name, are what the add-on holds a control at in the stick's place (0: at rest)"""
-        scene = self.flight(surface, hold)
+        scene = self.flight(surface, hold, wrap_pivot(surroundings))
         self.follow_selection(surroundings.selected)
         self.drone.frame(scene, [float(a) for a in axes], controls or {}, dt, surroundings)
         self.shown = json.loads(self.drone.state())
