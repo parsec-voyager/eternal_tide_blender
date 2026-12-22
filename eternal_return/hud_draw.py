@@ -26,7 +26,6 @@ import numpy as np
 from gpu_extras.batch import batch_for_shader
 from mathutils import Vector
 
-from . import background
 from . import horizon
 from . import hud
 from . import velocity
@@ -219,7 +218,6 @@ def flying(context):
     return getattr(context.window_manager, "er_fly_modal_running", False)
 
 
-@background.foreground
 def draw_hud():
     """POST_VIEW: the HUD's shapes, and while flying, the horizon and velocity marker"""
     context = bpy.context
@@ -240,7 +238,6 @@ def draw_hud():
         draw(context, View(context), shapes["fills"], shapes["bands"], layers, (circles, dots, pivot))
 
 
-@background.foreground
 def draw_hud_text():
     """POST_PIXEL: the HUD's text"""
     context = bpy.context

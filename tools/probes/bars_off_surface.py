@@ -21,10 +21,8 @@ def frame(t, number, m, scene):
     obj = next((o for o in scene.objects if surface.is_surface(o)), None)
     if obj is None:
         return
-    world = surface.world_of(obj)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     camera = m.drone_camera.matrix_world.translation
-    unit = float(np.linalg.norm(surface.world_vector(obj, (1, 0, 0))))
     off = []
     random.seed(number)
     for level in (o for o in scene.objects if o.name.startswith(obj.name + ".substitution") and o.type == 'MESH'):
@@ -32,8 +30,8 @@ def frame(t, number, m, scene):
         vertices, matrix = evaluated.data.vertices, evaluated.matrix_world
         for k in random.sample(range(len(vertices)), min(SAMPLE, len(vertices))):
             point = matrix @ vertices[k].co
-            below = surface.below_of(obj, world, surface.map_point(obj, point))
-            off.append(abs(below.height) * world.rho * unit / max((point - camera).length, 1e-30))
+            away = float(np.linalg.norm(surface.surface_vector(obj, point)))
+            off.append(away / max((point - camera).length, 1e-30))
     if off:
         ROWS.append((t, float(np.median(off)), float(np.percentile(off, 99)), float(max(off))))
         print(f"BAR t={t:.0f}: level vertices off the surface / distance: median {ROWS[-1][1]:.3g}, p99 "

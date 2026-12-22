@@ -1,10 +1,10 @@
 """The looks a surface map is given (one place for them, the add-on's, which the Tile Selected Object button and the map
 builders both take them from): a floor motif on every level's cells (surface_substitution.py's settings: strapwork, the
 Inferno's stars, or a plain floor), the 3D frames standing on the lattice (parts.py's settings: open frames), the mesh's
-own faces' tones (the floor's colors between motif bars), and
-the scaling config that makes a map loop and scale with the drone.
+own faces' tones (the floor's colors between motif bars), and the scaling config that makes a map loop and scale with
+the drone.
 
-The motifs are flat pieces in a cell's units, [0, 1] x [0, 1], each a polygon with a paint (motif.Pieces lays them out):
+The motifs are flat pieces in a cell's units, [0, 1] x [0, 1], each a polygon with a paint (the engine lays them out):
 bands as a core between two outline strips of the floor's color, so diving into any band reaches the dark floor again
 through its finer levels' outlines (every endless floor's look). The frames: an octagonal post on
 every vertex, and along every edge a beam with a horseshoe ring standing under its middle, thin and open between, so
@@ -282,7 +282,7 @@ FLOORS = (("strapwork", "Strapwork", "Gold square frames and interlaced diamonds
 
 def floor_settings(name, triangles=False):
     """The floor motif's settings (an object's "surface_substitution": surface_substitution.py draws them on a square
-    lattice's cells, surface_cells.py), or None for a plain floor. On a mesh of triangles (triangles) Strapwork is
+    lattice's cells), or None for a plain floor. On a mesh of triangles (triangles) Strapwork is
     the triangle maps' (triangle_pieces()), drawn on the triangles' cells"""
     from . import surface_substitution as SS
     settings = dict(SS.DEFAULTS)

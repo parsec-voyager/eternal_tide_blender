@@ -65,7 +65,6 @@ import numpy as np
 
 try:
     from . import auto_resolution
-    from . import background
     from . import loops
     from . import planet as planets
     from . import sphere_ico
@@ -75,7 +74,6 @@ try:
     from . import tiling
 except ImportError:          # tests import it by itself
     import auto_resolution
-    import background
     import loops
     import planet as planets
     import sphere_ico
@@ -1568,7 +1566,6 @@ class Floor:
         chart's numbers for the shader) and its level buffer, kept while the camera stays within PLAN_MOVE of its height
         of where it was made (the shader gets the camera's place every frame; the plan only says which levels to draw
         and how to scale them)"""
-        import time
         h = max(abs(world.height(camera)), 1e-300)
         step = h * PLAN_MOVE
         key = (world.text(), motif, round(math.log2(h) / PLAN_MOVE),
@@ -1598,7 +1595,6 @@ class Floor:
         looking_through = region_data.view_perspective == 'CAMERA' and drone_camera is not None
         clip_end = drone_camera.data.clip_end if looking_through else context.space_data.clip_end
         drone_scale = drone_camera.matrix_world.to_scale()[0] if drone_camera is not None else 1.0
-        import time
         now = time.perf_counter()
         if looking_through:
             self.last_through = now
@@ -1857,7 +1853,6 @@ def floor():
     return _floor
 
 
-@background.foreground
 def draw_spheres():
     import bpy
     context = bpy.context
@@ -1868,7 +1863,6 @@ def draw_spheres():
             floor().draw(context, context.scene, obj)
 
 
-@background.foreground
 def draw_info():
     import bpy
     if _floor is None:

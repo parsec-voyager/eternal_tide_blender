@@ -2,9 +2,7 @@
 (Python's sys.monitoring, line events in the add-on's own code only, each place turned off once it's been seen: next
 to nothing a frame). Written at the end to <out>/lines_run.json: {module file name: [line numbers]}.
 
-What it's for: finding code a flight never reaches, as the Python fallbacks the core has replaced (tools/checks/
-fallbacks_run.py reads these files). Fly without --realtime: a background Blender then makes every build on its main
-thread, in this process (with --realtime builds go to build processes, out of the probe's sight)."""
+What it's for: finding code a flight never reaches."""
 
 import json
 import os

@@ -3,7 +3,6 @@ in flight. Registration: the settings groups, operators and panels (controls.py,
 the scene attributes the settings are kept under, and the add-on's own modules' handlers and draw handlers."""
 import bpy
 
-from . import background
 from . import bridge
 from . import controls
 from . import design
@@ -72,9 +71,6 @@ def register():
 def unregister():
     for module in reversed(MODULES):
         module.unregister()
-    # The build processes let go of (they'd end with Blender anyway: their connections close)
-    background.stop_processes()
-
     if fractal.follow_eyes in bpy.app.handlers.frame_change_pre:
         bpy.app.handlers.frame_change_pre.remove(fractal.follow_eyes)
 

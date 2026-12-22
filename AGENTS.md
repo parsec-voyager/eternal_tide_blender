@@ -61,7 +61,7 @@ is in [docs/testing.md](docs/testing.md).
   `MODES=dive DIVE=8 BACK=4 tools/keeping_up.sh <out> ~/blender_tests/tile_object/tile_monkey.blend
   ~/blender_tests/tile_object/tile_monkey_penrose.blend ~/blender_tests/substitution_plane/plane_penrose_frames.blend`
   (`CORE=<folder>` flies a core wheel unpacked there). It passes if it flies, loops and selects with no Python
-  errors, driver events or crashed build processes.
+  errors or driver events.
 - A refactor, or anything that shouldn't change behavior: `tools/same_flights.sh` (the change against a HEAD
   worktree, frame by frame).
 - When Blender's own build or scheduling code changes, and once per core version the add-on takes: the full

@@ -28,7 +28,7 @@ SETTLE_BUDGET = 10.0
 
 
 def smooth_chart(sides):
-    """The smooth surface (subdivision.py's) a mesh of faces with these numbers of sides has: Catmull-Clark's for
+    """The smooth surface (surface.py's "chart") a mesh of faces with these numbers of sides has: Catmull-Clark's for
     quads, Loop's for triangles, Stam and Loop's for both"""
     if all(s == 4 for s in sides):
         return "catmull_clark"
@@ -62,9 +62,7 @@ def own_faces(obj, depsgraph):
 def fitted(mesh, chart):
     """mesh's points moved so its smooth surface (chart) passes through them (layout.fit()): a subdivision surface
     shrinks inside its mesh"""
-    wanted = layout.points_of(mesh)
-    top = surface.Topology(None, positions=wanted, faces=[tuple(p.vertices) for p in mesh.polygons], chart=chart)
-    points, _miss, _rounds = layout.fit(top.chart, wanted)
+    points, _miss, _rounds = layout.fit(layout.points_of(mesh), [tuple(p.vertices) for p in mesh.polygons], chart)
     mesh.vertices.foreach_set("co", points.astype(np.float32).ravel())
     mesh.update()
 
@@ -111,7 +109,7 @@ def make_map(context, obj, tiles_as="quads", tiles=layout.LAYOUT_FACES, smooth=T
         smooth_kind = "loop" if triangles else "catmull_clark"
         # (A rule's rhombs: one at each corner of a quad, 4 of them)
         count = int(tiles) // 4 if rule else int(tiles)
-        # (... and on a smooth surface no open edge: surface.world_of() refuses it. The monkey's eye sockets are open)
+        # (... and on a smooth surface its holes filled: the monkey's eye sockets are open)
         mesh, done = layout.laid_out(obj, max(count, 1), chart=smooth_kind if smooth else "bilinear", merge=merge,
                                      triangles=triangles, fill=bool(rule) and smooth)
         if done.get("ring"):
@@ -158,11 +156,9 @@ def make_map(context, obj, tiles_as="quads", tiles=layout.LAYOUT_FACES, smooth=T
     empty[surface.PROPERTY] = {**MAP_SETTINGS, "factor": int(factor), "chart": chart,
                                **({"rule": rule} if rule else {})}
     empty[surface.SOURCE] = source
-    world = surface.World(0, (surface.VERTEX, vertex, 0, 0), 1.0, surface.topology_of(empty), int(factor))
     # The map's origin is its anchor's point (on a smooth chart the vertex's limit position)
-    empty.location = Vector(surface.d_float(world.anchor_point()))
-    empty[surface.STATE] = world.text()
-    empty[surface.VERSION] = 1
+    empty.location = Vector(layout.surface_points(mesh, chart)[vertex])
+    empty[surface.STATE] = surface.top_state(vertex)
     if frames:
         empty[parts.PROPERTY] = designs.frames_settings(rule=rule or "square")
     motif = designs.floor_settings(floor, triangles=all(n == 3 for n in sides))
@@ -191,7 +187,7 @@ def make_map(context, obj, tiles_as="quads", tiles=layout.LAYOUT_FACES, smooth=T
         surface.settle(empty, eye)
         if frames:
             parts.settle(empty, eye, budget=SETTLE_BUDGET)
-    valences = np.bincount([len(f) for f in surface.topology_of(empty).vertex_faces])
+    valences = layout.valences([tuple(p.vertices) for p in mesh.polygons])
     regular = 6 if all(s == 3 for s in sides) else 4
     done = {"faces": len(mesh.polygons), "corners": {k: int(c) for k, c in enumerate(valences) if c and k != regular},
             "notes": notes,
