@@ -39,7 +39,8 @@ MAX_MODAL_INTERVAL = 0.1
 # there. At 500 times the scale, with a default clip start of 0.01 (50,000 times clip_start), float32 put the HUD
 # up to 0.8 px off on a 1920 px wide frame, and it shook. At 5,000 times clip_start it's at most 0.1 px.
 ORIGIN_DISTANCE = 5000.0
-# The least share of the drone's lengths from a surface a zoom held toward it leaves auto scale to keep (the core's)
+# The least share of the drone's lengths from a surface a zoom held toward it leaves auto scale to keep, unless the drone is nearer
+# than that itself (the core's)
 LEAST_ZOOMED = 0.25
 
 # Tidal lock skips a tick that would turn the drone further than this, in radians. Flight bends the direction to the
@@ -707,12 +708,17 @@ class FlightFeatures:
             ratio = new_distance / old_distance
             reference = self.get_auto_scale_distance(self._auto_scale_reference)
             if zoomed is not None and reference > 0.0:
-                # Never under LEAST_ZOOMED of what the zoom's factor alone makes it: zoomed into the surface, there's no
-                # such distance
+                # Zoomed into the surface, there's no such distance: never under LEAST_ZOOMED of what the zoom's factor
+                # alone makes it, or the drone's own distance where that's nearer still (a zoom alone takes it there, and
+                # it's no flight)
                 by_factor = reference / self._auto_scale_zoomed_apart * zoomed
-                moved = max(new_distance + zoomed * (reference - old_distance), by_factor * LEAST_ZOOMED)
-                self._auto_scale_zoomed_apart = moved / by_factor
-                ratio = moved / reference
+                moved = max(new_distance + zoomed * (reference - old_distance), min(by_factor * LEAST_ZOOMED, new_distance))
+                if moved > 0.0:
+                    self._auto_scale_zoomed_apart = moved / by_factor
+                    ratio = moved / reference
+                else:
+                    self._auto_scale_zoomed_apart = 1.0
+                    ratio = by_factor / reference
             self._auto_scale_reference = self._auto_scale_reference * ratio
         else:
             self._auto_scale_reference = self._selected_obj_diff_vector

@@ -45,6 +45,7 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   `tools/checks/` (`keep_near.py`, `lattice_near.py`, `giant_pieces.py`, `mesh_lattice.py`, `cells.py`, `below.py`;
   `face_grids.py` for grid sizing; `subdivision_check.py`; `below_after_loop.py`).
 - **Draw handlers, timers or draw order:** the real operator in a UI Blender (below): frame stepping hides them.
+- **Auto scale or the zoom control:** `tools/checks/zoom_release.py` (about a minute).
 - **Drivers, or anything a build or edit script writes into maps' drivers:** `tools/checks/drivers_valid.py` on the
   maps, with the add-on and with `--factory-startup` (a driver that errors once is switched off for the session).
 - A Blender-only look or feel issue may wait until the user flies Blender; when one turns up, it's a test gap like
@@ -223,3 +224,5 @@ engine repo's `docs/testing.md`.
 - 12-21 the fog's distance driver divided by Clip Start unguarded, which reads 0 without the add-on, its "Division
   by Zero in Driver" in every planning run of a surface map unexamined -> `tools/checks/drivers_valid.py`, both
   ways (an error message in a tool's output is read, not taken for noise).
+- 12-22 the drone's size after a held zoom was never measured: wrong after flying at a surface, then, that mended, after
+  a zoom alone close to one -> `tools/checks/zoom_release.py`.
