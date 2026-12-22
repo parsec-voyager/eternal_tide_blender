@@ -67,12 +67,12 @@ place, turn and size are float32, which near the drone is a share of the piece's
 by the drone is a hundred millionth of its size. So in the mesh every corner is from the camera, within the window, and
 everything from which it's worked out is exact: the drone's place in a level's cells comes from the anchor's digits, and
 a piece's frame from its lattice points, placed in float64 while that's exact to well under the drone's height, and
-past that with as many digits as the depth needs (sphere_exact.py). Diving at a pillar's foot, the wall stands, as
-steady as the floor, a thousand loops down. Finding the pieces in reach goes up every giant level in turn: the drone's
-place in the level's cells, from the digits, rules out most levels at once (the chart is near a similarity over a
-cell, except at the cube's corners), the rest are placed in float64, and only the few pieces near the window are worked
-out in full. A level the drone is deep inside a vertex piece of has the same vertex's piece around it at every coarser
-level the vertex is on, bigger, so those aren't looked at again.
+past that with as many digits as the depth needs (a sphere's in the core, sphere_giants.rs). Diving at a pillar's foot,
+the wall stands, as steady as the floor, a thousand loops down. Finding the pieces in reach goes up every giant level in
+turn: the drone's place in the level's cells, from the digits, rules out most levels at once (the chart is near a
+similarity over a cell, except at the cube's corners), the rest are placed in float64, and only the few pieces near the
+window are worked out in full. A level the drone is deep inside a vertex piece of has the same vertex's piece around it
+at every coarser level the vertex is on, bigger, so those aren't looked at again.
 
 A level goes from instanced to exact once its cells are exact_from times the drone's height, and back below half that,
 so a drone hovering at the boundary doesn't build them again and again; both draw the same solids, so the hand-off
@@ -100,16 +100,16 @@ Settings, the map object's "parts" property (written by the map's build script):
 - count: how many level objects the map may use, at most
 
 What's asked of the lattice the parts stand on goes through an object of its own (lattice_of()):
-parts_sphere.SphereLattice for a sphere map, everything above, with its layout's chart (the cube's, or the
-icosahedron's: parts_ico.IcoChart); surface.MeshLattice for a surface map, whose faces are flat, so its pieces are
-placed from the anchor without a chart, and its giant levels' pieces worked out with Fractions (surface.add_levels()).
+parts_sphere.SphereLattice for a sphere map, everything above, worked out by the core for either layout (the cube, or
+the icosahedron: triangles, 5 edges at its 12 corners); surface.MeshLattice for a surface map, whose faces are flat, so
+its pieces are placed from the anchor without a chart, and its giant levels' pieces worked out with Fractions
+(surface.add_levels()).
 
-Other lattices: the icosahedron sphere's (parts_ico.py: triangles, 5 edges at its 12 corners) and any substitution
-rule's (parts_substitution.SubstitutionLattice, one per rule). The Penrose surface maps' is each level's rhombs' corners
-and edges, levels phi times finer, so a lattice says how much finer each level is, its ratio; and their frames are on
-every other level only (phi^2 apart, less dense): a lattice's level_step, 1 for the rest, says which levels have parts
-(drawn()); the levels between are left out of the instanced and giant levels alike. Darb-i Imam's is its girih tiles'
-corners and edges, on every level (LAMBDA = 8.5 apart).
+And any substitution rule's (parts_substitution.SubstitutionLattice, one per rule). The Penrose surface maps' is each
+level's rhombs' corners and edges, levels phi times finer, so a lattice says how much finer each level is, its ratio;
+and their frames are on every other level only (phi^2 apart, less dense): a lattice's level_step, 1 for the rest, says
+which levels have parts (drawn()); the levels between are left out of the instanced and giant levels alike. Darb-i
+Imam's is its girih tiles' corners and edges, on every level (LAMBDA = 8.5 apart).
 
 Not yet: maps with 3D tiles (the lift: parts stand on the sphere, not the tiles' ground).
 """
@@ -118,7 +118,6 @@ import itertools
 import json
 import math
 import time
-import types
 import traceback
 
 import numpy as np
@@ -127,13 +126,11 @@ try:
     from . import background
     from . import schedule
     from . import sphere
-    from . import sphere_exact
     from . import tiling
 except ImportError:          # tests import it by itself
     import background
     import schedule
     import sphere
-    import sphere_exact
     import tiling
 
 PROPERTY = "parts"
@@ -217,12 +214,9 @@ def _surface():
 
 
 def lattice_of(obj):
-    """The lattice a map's parts stand on: a sphere map's (parts_sphere.SphereLattice, with the cube's chart or the
-    icosahedron's, parts_ico.IcoChart), a surface map's (surface.MeshLattice) or a substitution surface map's
-    (parts_substitution.SubstitutionLattice, one per rule)"""
+    """The lattice a map's parts stand on: a sphere map's (parts_sphere.SphereLattice), a surface map's
+    (surface.MeshLattice) or a substitution surface map's (parts_substitution.SubstitutionLattice, one per rule)"""
     if sphere.is_sphere(obj):
-        if sphere.world_of(obj).layout == "ico":
-            return _module("parts_ico").LATTICE
         return _module("parts_sphere").SPHERE
     surface = _surface()
     if surface.is_substitution(obj):
@@ -590,21 +584,6 @@ class Shape:
                 "halves" if self.bend else None)
             self._native = found
         return found
-
-    def bent(self, bend):
-        """Its faces with the edge piece's bent by bend (its middle's lift, its own z units: LaidOut.bends), as
-        write_level() draws a bent piece: cut at its middle (halves()), each half straight. What window_faces()
-        cuts for a giant piece worked out here (exact_piece(): a sphere map's; the core bends its own the same,
-        native())."""
-        faces = [np.asarray(face, dtype=float) for face, _index in self.faces[1]]
-        tags = np.zeros((len(faces), 4))
-        tags[:, 0] = [index for _face, index in self.faces[1]]
-        found = []
-        for corners, sizes, half_tags in halves(np.concatenate(faces), np.array([len(face) for face in faces]), tags):
-            corners = corners.copy()
-            corners[:, 2] += bend * (1.0 - np.abs(2.0 * corners[:, 0] - 1.0))
-            found += [(face, int(tag[0])) for face, tag in zip(np.split(corners, np.cumsum(sizes)[:-1]), half_tags)]
-        return types.SimpleNamespace(faces=[self.faces[0], found])
 
     def __getstate__(self):
         # (The core's handle stays here: a build process makes its own)
@@ -1902,64 +1881,6 @@ def write_exact(exact_obj, faces):
     tiling.write_mesh(exact_obj, faces.corners, faces.sizes, faces.colors)
 
 
-def exact_piece(pieces, row, level, camera, local, window, shape, settings, phases, placer):
-    """A giant level's piece (row of pieces) worked out for the window, as ExactFaces: its frame and size from the
-    lattice points it stands on, the camera in its own units, and its faces cut to the window (a cube 2 window / size
-    of its own units across, around the camera), each corner then from the camera in map units. In float64 from Pieces
-    (the camera there: local) without placer, or with placer()'s digits, exactly, from the map's anchor. None if no
-    face reaches the window."""
-    kind = int(pieces.kinds[row])
-    rows = pieces.piece_rows(row)
-    digits = None
-    # A placer may place in a frame of its own, turn (3 x 3, floats) from the map's axes: the icosahedron's folded
-    # anchor's (parts_ico), whose turn is irrational, so applied only to the camera, near the anchor, and the faces,
-    # a window across: never to the pieces' places, which are far
-    turn = None
-    if placer is None:
-        points = [tuple(float(v) for v in pieces.points[r]) for r in rows]
-        normals = [tuple(float(v) for v in pieces.normals[r]) for r in rows]
-        camera_typed = tuple(float(v) for v in local)
-        scale = pieces.scale(pieces.world.rho)
-        reach = window / scale
-        context = None
-    else:
-        import decimal
-        from decimal import Decimal
-        exact = placer()
-        digits = exact.digits
-        points, normals = pieces.exact_placed(rows, exact)
-        turn = getattr(exact, "turn", None)
-        context = decimal.localcontext(prec=digits)
-        camera_typed = tuple(Decimal(float(v)) for v in (camera if turn is None else turn @ np.asarray(camera, float)))
-        scale = None
-        reach = Decimal(window)
-    with context if context is not None else _no_context():
-        number = type(points[0][0])
-        scales = None if kind == 0 else tuple(number(float(s)) for s in pieces.edge_scales[row - pieces.vertex_count])
-        place, size, axes = piece_axes(kind, points, normals, number(shape.meet), scales=scales)
-        if turn is not None and np.linalg.det(turn) < 0.0:
-            # A turn that mirrors (the icosahedron's fold at most anchors) mirrors y = z x x too: turned back to the
-            # map's axes, the frame worked out here would be left-handed, the piece its mirror image
-            axes = (axes[0], _scale(axes[1], -1), axes[2])
-        inverse = inverse_3x3([[axes[c][r] for c in range(3)] for r in range(3)])
-        relative = _sub(camera_typed, place)
-        u = tuple(_dot(inverse[c], relative) / size for c in range(3))
-        half = reach / size
-        if scale is not None:
-            # The pieces' units to the map's
-            size = size * scale
-        # (an edge piece bent as its level's instanced ones are: its bend the layout's, a float)
-        bend = float(pieces.bends[row]) if kind == 1 else 0.0
-        corners = window_faces(shape.bent(bend) if bend else shape, kind, u, half, size, number)
-        frame = np.array([[float(axes[c][i]) for c in range(3)] for i in range(3)])
-    if not corners:
-        return None
-    faces = [face @ frame.T for face, _ in corners]
-    if turn is not None:
-        faces = [face @ turn for face in faces]
-    return ExactFaces.of(level, faces, face_colors(settings, corners, level % phases))
-
-
 def piece_axes(kind, points, normals, meet, stretch=None, top=None, scales=None):
     """A piece's place, size and axes (its frame's columns) from the lattice points it stands on (a vertex piece's
     vertex then its neighbors, an edge piece's two vertices) and their normals (unit), as LaidOut lays them out
@@ -2003,14 +1924,6 @@ def inverse_3x3(m):
     return [[A / det, (c * h - b * i) / det, (b * f - c * e) / det],
             [B / det, (a * i - c * g) / det, (c * d - a * f) / det],
             [C / det, (b * g - a * h) / det, (a * e - b * d) / det]]
-
-
-class _no_context:
-    def __enter__(self):
-        return None
-
-    def __exit__(self, *_):
-        return False
 
 
 def window_faces(shape, kind, u, half, size, number):
@@ -2156,13 +2069,11 @@ def forget(_dummy=None):
     _local.clear()
     _stamps.clear()
     schedule.forget()
-    sphere_exact.forget()
     import sys
     package = __name__.rpartition(".")[0]
-    for name in ("parts_sphere", "parts_ico", "parts_substitution"):
-        module = sys.modules.get(f"{package}.{name}" if package else name)
-        if module is not None:
-            module.forget()
+    module = sys.modules.get(f"{package}.parts_substitution" if package else "parts_substitution")
+    if module is not None:
+        module.forget()
 
 
 def register():
