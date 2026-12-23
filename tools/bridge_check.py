@@ -117,8 +117,8 @@ class Session:
 
     def steps(self):
         """The names in Blender's undo history up to where the file is now, from what it prints (nothing else tells)"""
-        self.user("wm.print_undo_steps()")
-        time.sleep(0.2)
+        # Printed by C code, which holds it back when it goes to a file (all but a debug build): flushed
+        self.user("import ctypes\nwm.print_undo_steps()\nctypes.CDLL(None).fflush(None)")
         with open(os.path.join(self.out, "blender.log")) as file:
             lines = file.read().rpartition("Undo ")[2].splitlines()[1:]
         names = []
