@@ -323,6 +323,19 @@ bpy.ops.wm.open_mainfile(filepath=path)""")
     code, output = s.agent("status")
     check("off again", code == 3 and "turn on" in output, output)
 
+    # A Blender that crashes, here during a change: said at once, and not asked again
+    s.user("wm.er_bridge = True")
+    code, output = s.agent("begin", "--agent", "Claude", "--file", "bridge_check_2.blend")
+    change = s.start("run", "--turn", output.split()[1], "crashes", "-", script="import os\nos._exit(1)")
+    s.blender.wait()
+    ended = time.time()
+    output = change.communicate()[0]
+    check("a crash during a change is told", change.returncode == 3 and "crashed" in output and time.time() - ended < 3,
+          output)
+    asked = time.time()
+    code, output = s.agent("status")
+    check("a crashed Blender isn't asked", code == 3 and "turn on" in output and time.time() - asked < 3, output)
+
 
 def main():
     if len(sys.argv) < 2:

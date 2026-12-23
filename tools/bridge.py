@@ -45,16 +45,31 @@ class NotDone(Exception):
     pass
 
 
+def gone(folder):
+    """Whether the folder's Blender has crashed or was ended: it leaves the folder as it was"""
+    if sys.platform == "win32":
+        return False  # os.kill would press Ctrl C there: not told, so only its silence shows
+    try:
+        os.kill(int(os.path.basename(folder)), 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass  # an agent's sandbox, which tells nothing
+    return False
+
+
 def blenders():
     """The Blenders whose bridge is on, the last seen first: (their folder, state.json's content, seconds since)"""
     found = []
     with contextlib.suppress(FileNotFoundError):
         for entry in os.scandir(FOLDER):
+            if not entry.name.isdigit() or gone(entry.path):
+                continue
             path = os.path.join(entry.path, "state.json")
             try:
                 with open(path, encoding="utf-8") as file:
                     found.append((entry.path, json.load(file), time.time() - os.stat(path).st_mtime))
-            except (FileNotFoundError, NotADirectoryError):
+            except FileNotFoundError:
                 continue  # its bridge is off
     return sorted(found, key=lambda blender: blender[2])
 
@@ -105,6 +120,8 @@ def ask_once(folder, request, wait, timeout):
                 begun = now
             if not os.path.isdir(folder) or not os.path.exists(os.path.join(folder, "state.json")):
                 raise NotDone("the user turned the bridge off")
+            if gone(folder):
+                raise NotDone("Blender is gone: it crashed, or was ended")
             if begun is None and now - asked > wait:
                 raise NotDone(f"Blender didn't answer in {wait:.0f} s: it's busy, or gone")
             if begun is not None and now - begun > timeout:
