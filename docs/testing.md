@@ -33,6 +33,9 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
 - **A core version:** also `tools/core_flight_check.py <work> [names]` (Fly by the Core against the add-on's own
   flight, below): its scenarios, and the map dives when named (`darb_dive sphere_dive earth_dive gems_dive
   mandelbrot_dive mandelbrot_climb google_earth_dive`).
+- **The design of maps made of copies of themselves** (`tools/copies_design.py`, its preview and its export):
+  `tools/copies_check.py` (on GitHub too), no map needed. After a change to the rules' format, its `--record` for the
+  engine's own test.
 - **Loops, wraps, anchors or recenters:** the same flights' SEAM and POP events, then the frames themselves (a floor
   rebuild's POP is the harness's, not the map's).
 - **The floor tick's pieces in the core:** the shadow probes with the dev wheel (`tools/probes/motion_check.py`,
