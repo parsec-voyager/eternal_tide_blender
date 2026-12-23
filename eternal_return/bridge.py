@@ -54,7 +54,7 @@ FOLDER = os.environ.get("ETERNAL_TIDE_BRIDGE") or os.path.join(os.path.expanduse
 LOOK_EVERY = 0.25
 LOOK_EVERY_FLYING = 1.0
 BEAT_EVERY = 2.0
-# A folder no Blender has touched for this long (s) is a gone Blender's: cleared when a bridge starts
+# A folder whose Blender wasn't seen for this long (s) is a gone one's: cleared when a bridge starts
 GONE_AFTER = 86400.0
 # A turn with no request for this long (s) is over: its agent stopped without saying so
 TURN_IDLE = 900.0
@@ -430,7 +430,7 @@ def answer(name, reply):
 
 def take():
     """The oldest request waiting, as (its id, what it asks), now begun; None with none. One that's expired is dropped:
-    its command has given up."""
+    its command has given up. One that can't be read is answered here."""
     waiting = sorted((entry.stat().st_mtime, entry.name.removesuffix(".request"))
                      for entry in os.scandir(_folder) if entry.name.endswith(".request"))
     for _when, name in waiting:
@@ -439,9 +439,14 @@ def take():
             os.replace(f"{path}.request", f"{path}.taken")
         except FileNotFoundError:
             continue  # taken back meanwhile
-        with open(f"{path}.taken", encoding="utf-8") as file:
-            request = json.load(file)
-        if request["expires"] > time.time():
+        try:
+            with open(f"{path}.taken", encoding="utf-8") as file:
+                request = json.load(file)
+            expired = request["expires"] <= time.time()
+        except (ValueError, KeyError, TypeError) as why:
+            answer(name, {"ok": False, "why": f"the request can't be read: {why!r}", "wait": False})
+            continue
+        if not expired:
             return name, request
         os.remove(f"{path}.taken")
     return None
@@ -465,6 +470,11 @@ def serve(name, request):
 def beat():
     """state.json kept: written when the open file changes, touched every BEAT_EVERY"""
     global _beat, _state
+    if not os.path.isdir(_folder):
+        # Cleared away while the bridge is on
+        make_folder()
+        os.makedirs(_folder, mode=0o700)
+        _state = None
     now = time.time()
     state = {"file": bpy.data.filepath, "name": file_name(), "pid": os.getpid()}
     if state != _state:
@@ -534,15 +544,27 @@ def private(folder):
     return found.st_uid == os.getuid() and not found.st_mode & 0o022
 
 
-def start():
-    global _folder, _state, _loose, _undo_size
+def make_folder():
     os.makedirs(FOLDER, mode=0o700, exist_ok=True)
     if not private(FOLDER):
         raise PermissionError(f"other users can write to {FOLDER}: anyone who can could run code in this Blender")
+
+
+def last_seen(folder):
+    """When the folder's Blender last touched it. While its bridge is on that's state.json's time: the folder's own
+    changes only with a request."""
+    with contextlib.suppress(FileNotFoundError):
+        return os.stat(os.path.join(folder, "state.json")).st_mtime
+    return os.stat(folder).st_mtime
+
+
+def start():
+    global _folder, _state, _loose, _undo_size
+    make_folder()
     for entry in os.scandir(FOLDER):
         # Gone Blenders' folders, and this process number's own from before
         if entry.is_dir(follow_symlinks=False) and (entry.name == str(os.getpid())
-                                                    or time.time() - entry.stat().st_mtime > GONE_AFTER):
+                                                    or time.time() - last_seen(entry.path) > GONE_AFTER):
             shutil.rmtree(entry.path, ignore_errors=True)
     _folder = os.path.join(FOLDER, str(os.getpid()))
     os.makedirs(_folder, mode=0o700)
@@ -565,10 +587,11 @@ def stop():
     for handlers, handler in HANDLERS:
         with contextlib.suppress(ValueError):
             getattr(bpy.app.handlers, handlers).remove(handler)
-    for entry in os.scandir(_folder):
-        if entry.is_file():
-            os.remove(entry.path)
-    _folder = _picture = None
+    folder, _folder, _picture = _folder, None, None
+    with contextlib.suppress(FileNotFoundError):  # cleared away meanwhile
+        for entry in os.scandir(folder):
+            if entry.is_file():
+                os.remove(entry.path)
 
 
 def switch(_window_manager, on):

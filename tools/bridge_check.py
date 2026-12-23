@@ -307,6 +307,35 @@ result = [bpy.context.scene.frame_current, D.objects['Light'].location.x]""")
     check("a request that ran out is never done",
           s.x() == 4.0 and not os.path.exists(os.path.join(folder, "late.request")))
 
+    # Requests not written by the command
+    for name, content in (("broken", "{"), ("endless", '{"kind": "status"}')):
+        with open(os.path.join(folder, f"{name}.part"), "w") as file:
+            file.write(content)
+        os.replace(os.path.join(folder, f"{name}.part"), os.path.join(folder, f"{name}.request"))
+        time.sleep(1.5)
+        check(f"a request that can't be read is answered ({name})", os.path.exists(os.path.join(folder, f"{name}.reply")))
+
+    # Another Blender's bridge turned on when this one's has been on for over a day without a request
+    a_day_ago = time.time() - 90000
+    crashed = os.path.join(s.out, "bridge", "999999999")
+    os.mkdir(crashed)
+    with open(os.path.join(crashed, "state.json"), "w") as file:
+        json.dump({"file": "", "name": "unsaved", "pid": 999999999}, file)
+    for path in (os.path.join(crashed, "state.json"), crashed, folder):
+        os.utime(path, (a_day_ago, a_day_ago))
+    subprocess.run([BLENDER, "-b", "--python-expr", "import bpy; bpy.context.window_manager.er_bridge = True"],
+                   env=s.env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, check=True)
+    check("a second Blender leaves an idle one's folder", os.path.isdir(folder))
+    check("and clears one that crashed long ago", not os.path.exists(crashed))
+    s.user(f"import shutil\nshutil.rmtree({folder!r}, ignore_errors=True)")
+    time.sleep(1.5)
+    code, output = s.agent("status")
+    check("a folder cleared away is made again", code == 0 and FILE in output, output)
+    on = s.user(f"import shutil\nshutil.rmtree({folder!r}, ignore_errors=True)\n"
+                "wm.er_bridge = False\noff = wm.er_bridge\nwm.er_bridge = True\nresult = [off, wm.er_bridge]")
+    check("and the bridge can be switched off and on without it", on == [False, True], on)
+    turn = s.begin()
+
     # The file: nothing of the bridge's saved in it, and another one opened
     saved = s.user("""path = D.filepath.replace(".blend", "_2.blend")
 bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
