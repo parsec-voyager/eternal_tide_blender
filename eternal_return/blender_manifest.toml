@@ -16,8 +16,10 @@ blender_version_min = "5.2.0"
 license = [
   "SPDX:GPL-3.0-or-later",
 ]
+# (the second: DroneCam's author, whose add-on this one began as a fork of)
 copyright = [
   "2026 parsec-voyager",
+  "2025 Arthur Blaquart",
 ]
 
 # The platforms with both a core wheel (built by eternal_return_core's CI) and an SDL wheel. Not windows-arm64: SDL2
