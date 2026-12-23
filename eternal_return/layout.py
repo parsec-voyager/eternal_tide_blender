@@ -40,6 +40,9 @@ LAYOUT_FACES = 1000
 VOXEL_SHARE = 1.0 / 256.0
 # ... and its vertices this share of its size apart or nearer welded first (welded())
 WELD_SHARE = 1e-6
+# A hole up to this share of its size across is filled for a map that can't have an open edge (filled()); a wider one is
+# the shape's own (a bowl's, a tube's ends)
+HOLE_SHARE = 0.25
 # regularized()'s rounds at most, and when it stops sooner: its corners moving less than this share of the shape's size;
 # each face's size stays within this range of what it started at (toward a corner of 3 or 5 faces conformal cells
 # shrink or grow without end: unbounded, Suzanne's shrank to nothing in 400 rounds)
@@ -99,11 +102,14 @@ def fit(chart, wanted):
     return points, worst, rounds
 
 
+@np.errstate(divide="ignore", invalid="ignore")
 def regularized(points, faces, onto, fixed=None, rounds=REGULAR_ROUNDS):
     """points (vertices, 3) of faces (tuples of 3 or 4 vertices), moved until each face is near the regular polygon
     nearest it (any size, turned any way in its plane): each round, every corner goes to the mean of its faces' regular
     polygons' corners there, then onto the shape (onto: points to the shape's nearest points); fixed corners (an open
-    edge's) stay. Returns the points."""
+    edge's) stay. A face folded flat, two of its corners at one place (as they now and then are once QuadriFlow's
+    corners are moved onto a shape with thin parts), has no such polygon: it wants its corners where they are, till its
+    neighbors have opened it. Returns the points."""
     points = np.array(points, dtype=float)
     groups = {n: np.array([f for f in faces if len(f) == n], dtype=np.int64).reshape(-1, n) for n in REGULAR}
     groups = {n: rows for n, rows in groups.items() if len(rows)}
@@ -135,11 +141,11 @@ def regularized(points, faces, onto, fixed=None, rounds=REGULAR_ROUNDS):
             # The nearest regular polygon: the unit one scaled and turned by z, least squares over the corners
             shape = REGULAR[n]
             z = flat @ np.conj(shape) / float(np.sum(np.abs(shape) ** 2))
-            if n not in first:
-                first[n] = np.abs(z)
+            first[n] = np.where(np.isfinite(first[n]), first[n], np.abs(z)) if n in first else np.abs(z)
             z *= np.clip(np.abs(z), REGULAR_SIZES[0] * first[n], REGULAR_SIZES[1] * first[n]) / np.abs(z)
             polygon = z[:, None] * shape
             wanted = middle[:, None] + polygon.real[..., None] * axis[:, None] + polygon.imag[..., None] * other[:, None]
+            wanted = np.where(np.isfinite(wanted).all(axis=(1, 2), keepdims=True), wanted, corners)
             np.add.at(sums, rows.ravel(), wanted.reshape(-1, 3))
         moved = points.copy()
         moved[free] = onto(sums[free] / shares[free, None])
@@ -391,11 +397,42 @@ def open_corners(mesh):
 
 def welded(mesh, distance):
     """mesh with its vertices closer than distance merged: a shape's pieces that only touch (a text's caps and sides,
-    a mesh's unwelded seams) made one surface, not open edges QuadriFlow keeps as boundaries"""
+    a mesh's unwelded seams) made one surface, not open edges QuadriFlow keeps as boundaries. Where faces meet at a
+    point alone, no edge between them (the monkey's eyes, each a part of its own, touch its head at one), each side
+    keeps a vertex of its own there: QuadriFlow goes round and round such a point and never comes back (the monkey
+    at 250 faces, Tile Selected Object's default with a Penrose floor)."""
     import bmesh
     bm = bmesh.new()
     bm.from_mesh(mesh)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=distance)
+    for vertex in list(bm.verts):
+        # (With no edges to part along, only what no edge joins comes apart)
+        bmesh.utils.vert_separate(vertex, ())
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
+def filled(mesh, across):
+    """mesh with its holes (loops of open edges) no more than across wide filled, a face each"""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    seen = set()
+    for first in [e for e in bm.edges if e.is_boundary]:
+        if first in seen:
+            continue
+        seen.add(first)
+        hole = [first]
+        for edge in hole:
+            for near in (e for v in edge.verts for e in v.link_edges if e.is_boundary and e not in seen):
+                seen.add(near)
+                hole.append(near)
+        if np.ptp([v.co for e in hole for v in e.verts], axis=0).max() <= across:
+            for face in bmesh.ops.holes_fill(bm, edges=hole, sides=0)["faces"]:
+                if not all(e.is_contiguous for e in face.edges):
+                    # (Its side the same as its neighbors')
+                    face.normal_flip()
     bm.to_mesh(mesh)
     bm.free()
     mesh.update()
@@ -407,13 +444,13 @@ def points_of(mesh):
     return co.reshape(-1, 3).astype(np.float64)
 
 
-def laid_out(obj, faces=LAYOUT_FACES, chart="catmull_clark", merge=False, seed=0, triangles=False):
+def laid_out(obj, faces=LAYOUT_FACES, chart="catmull_clark", merge=False, seed=0, triangles=False, fill=False):
     """obj's shape (as drawn, in world coordinates) laid out as a new mesh of about faces quads, or with triangles,
-    triangles (see the module's docstring): voxels first if QuadriFlow can't take it as it is, or merge (overlapping
-    parts made one); its corners moved onto the shape (QuadriFlow's are near it), then for a smooth chart
-    ("catmull_clark", or "loop" for triangles) fit() so its surface passes through them. Returns (the mesh, a dict of
-    what was done: faces, corners by how many faces meet there other than a regular corner's, the fit's miss and
-    rounds, whether voxels were used)."""
+    triangles (see the module's docstring): with fill, its small holes filled first (HOLE_SHARE); voxels first if
+    QuadriFlow can't take it as it is, or merge (overlapping parts made one); its corners moved onto the shape
+    (QuadriFlow's are near it), then for a smooth chart ("catmull_clark", or "loop" for triangles) fit() so its surface
+    passes through them. Returns (the mesh, a dict of what was done: faces, corners by how many faces meet there other
+    than a regular corner's, the fit's miss and rounds, whether voxels were used)."""
     import bpy
     from mathutils.bvhtree import BVHTree
     try:
@@ -428,6 +465,8 @@ def laid_out(obj, faces=LAYOUT_FACES, chart="catmull_clark", merge=False, seed=0
         bpy.data.meshes.remove(shape)
         raise ValueError(f"layout: {obj.name} has no shape to lay out")
     welded(shape, WELD_SHARE * size)
+    if fill:
+        filled(shape, HOLE_SHARE * size)
     points = points_of(shape)
     work = bpy.data.objects.new("_er_layout", shape.copy())
     bpy.context.scene.collection.objects.link(work)
