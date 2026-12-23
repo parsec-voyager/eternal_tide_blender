@@ -46,6 +46,8 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   `face_grids.py` for grid sizing; `subdivision_check.py`; `below_after_loop.py`).
 - **Draw handlers, timers or draw order:** the real operator in a UI Blender (below): frame stepping hides them.
 - **Auto scale or the zoom control:** `tools/checks/zoom_release.py` (about a minute).
+- **Tile Selected Object, or how a floor and its levels are placed:** `tools/checks/new_map_floor.py` (10 s; in the CI
+  too).
 - **Drivers, or anything a build or edit script writes into maps' drivers:** `tools/checks/drivers_valid.py` on the
   maps, with the add-on and with `--factory-startup` (a driver that errors once is switched off for the session).
 - A Blender-only look or feel issue may wait until the user flies Blender; when one turns up, it's a test gap like
@@ -226,3 +228,5 @@ engine repo's `docs/testing.md`.
   ways (an error message in a tool's output is read, not taken for noise).
 - 12-22 the drone's size after a held zoom was never measured: wrong after flying at a surface, then, that mended, after
   a zoom alone close to one -> `tools/checks/zoom_release.py`.
+- 12-23 a new map was only ever looked at in flight, where its floor had been placed again: drawn about the drone, away
+  from the map, until then -> `tools/checks/new_map_floor.py`.
