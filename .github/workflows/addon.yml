@@ -48,7 +48,7 @@ jobs:
 
       - name: Compiles, no name defined twice
         run: |
-          "$BLENDER_PYTHON" -m py_compile eternal_return/*.py tools/*.py tools/checks/*.py tools/probes/*.py
+          "$BLENDER_PYTHON" -m py_compile eternal_return/*.py tools/*.py tools/checks/*.py tools/map_builds/*.py tools/probes/*.py
           "$BLENDER_PYTHON" tools/checks/defined_twice.py
 
       - name: Manifest valid, extension built for every platform
