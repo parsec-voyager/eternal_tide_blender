@@ -207,8 +207,10 @@ def main():
     tiling = importlib.import_module(PACKAGE + ".tiling")
     parts = importlib.import_module(PACKAGE + ".parts")
     if name is None:
-        maps = [o for o in bpy.data.objects if o.get(surface.PROPERTY) is not None]
-        name = min(maps, key=surface.is_substitution).name
+        if not surfaces:
+            raise SystemExit("EXPORT: no surface map or endless fractal in this file (export_scene.py takes a scene of "
+                             "plain objects, export_earth.py an Earth map)")
+        name = min(surfaces, key=surface.is_substitution).name
     obj = bpy.data.objects[name]
     world = surface.world_of(obj)
     top = world.topology
