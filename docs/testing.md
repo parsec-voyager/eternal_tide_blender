@@ -51,6 +51,7 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
 - **Auto scale or the zoom control:** `tools/checks/zoom_release.py` (about a minute).
 - **Tile Selected Object, or how a floor and its levels are placed:** `tools/checks/new_map_floor.py` (10 s; in the CI
   too).
+- **Lens Clip:** `tools/checks/lens_clip_end.py` (a few seconds).
 - **Drivers, or anything a build or edit script writes into maps' drivers:** `tools/checks/drivers_valid.py` on the
   maps, with the add-on and with `--factory-startup` (a driver that errors once is switched off for the session).
 - **How Tile Selected Object lays a shape out (layout.py):** `tools/checks/tile_shapes.py` (about 20 s).
@@ -252,3 +253,5 @@ engine repo's `docs/testing.md`.
   a zoom alone close to one -> `tools/checks/zoom_release.py`.
 - 12-23 a new map was only ever looked at in flight, where its floor had been placed again: drawn about the drone, away
   from the map, until then -> `tools/checks/new_map_floor.py`.
+- 12-23 Lens Clip was never held with its object past the clip end: the clip start went past it and nothing was drawn ->
+  `tools/checks/lens_clip_end.py`.
