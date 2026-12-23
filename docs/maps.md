@@ -13,7 +13,7 @@ are in [AGENTS.md](../AGENTS.md); this is the detail.
 - The maps' build scripts are in `tools/map_builds/`; the maps they build, their configs and their source meshes stay
   outside the repo, in `~/blender_tests/<map>/`. Never commit a map, nor a mesh's JSON.
   - `build_point_line_plane.py` (the Gyre, the Habitat, the Inferno with a biggest level), `build_fractal.py`
-    (Sierpinski and the gem galaxy; `make_flights.py` writes flight plans for one, `test_levels.py` checks its levels
+    (Sierpinski and the Cantor cubes; `make_flights.py` writes flight plans for one, `test_levels.py` checks its levels
     against a full rebuild), `build_mandelbrot.py` (`--exact` for the add-on's own floor; without it the first
     prototype, `mandelbrot_floor.py`) and `build_maelstrom.py`.
   - The source meshes: `generate_meshes.py` (Penrose; `rhomb_mesh.py`, `ring_map.py`), `darb_mesh.py` (Darb-i Imam),
