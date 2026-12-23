@@ -48,6 +48,7 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
 - **Auto scale or the zoom control:** `tools/checks/zoom_release.py` (about a minute).
 - **Drivers, or anything a build or edit script writes into maps' drivers:** `tools/checks/drivers_valid.py` on the
   maps, with the add-on and with `--factory-startup` (a driver that errors once is switched off for the session).
+- **How Tile Selected Object lays a shape out (layout.py):** `tools/checks/tile_shapes.py` (about 20 s).
 - A Blender-only look or feel issue may wait until the user flies Blender; when one turns up, it's a test gap like
   any other.
 
