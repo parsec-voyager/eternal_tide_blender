@@ -147,7 +147,7 @@ def fractal_of(obj, fractal, endless):
     if modifier is None:
         raise SystemExit(f"{obj.name}: its level objects draw nothing (no geometry nodes)")
     closed, middle = input_value(modifier, "Closed"), input_value(modifier, "Middle")
-    camera_obj = bpy.context.scene.camera or bpy.data.objects.get("Drone_Camera")
+    camera_obj = export_common.start_camera()
     camera = obj.matrix_world.inverted() @ camera_obj.matrix_world.translation if camera_obj is not None else None
     # The map selected (it's what's flown): its scaling config applied first, as the add-on does on a click
     export_common.apply_scaling_config(obj)
@@ -246,7 +246,7 @@ def main():
          "counts": ints(counts), "edges": ints(motif.edges[kind]), "paints": ints(motif.paints[kind])}
         for kind, (polygons, counts) in motif.bars.items()]
     floor_color, outline_color, share, palette, paints = ss.colors_of(obj)
-    camera_obj = bpy.context.scene.camera or bpy.data.objects.get("Drone_Camera")
+    camera_obj = export_common.start_camera()
     camera = surface.map_point(obj, camera_obj.matrix_world.translation) if camera_obj is not None else None
     fade = list(ss.setting(obj, "fade") or [])[:2]
     # The map selected (it's what's flown): its scaling config applied first, as the add-on does on a click
