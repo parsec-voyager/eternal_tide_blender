@@ -1,5 +1,6 @@
 """Build an endless 3D fractal map for the Zero Gravity Drone add-on, from eternal_return.blend: an endless
-Sierpinski tetrahedron (--shape sierpinski) or an endless gem galaxy, Cantor dust of cubes (--shape gems).
+Sierpinski tetrahedron (--shape sierpinski) or endless Cantor cubes, the gem galaxy until 23 December 2026 (--shape
+gems: the files made before keep the old name).
 
 Usage:
     Blender -b eternal_return.blend --python build_fractal.py -- <output.blend> --shape sierpinski|gems
@@ -18,13 +19,13 @@ bigger cell holding it is.
   every 2 x 2 x 2 are the alternate corners, each holding the tetrahedron on its cube's alternate corners. As you come
   within OPEN[1] of a tetrahedron's size, its octahedron sinks in and shrinks away, leaving its 4 corners, which do the
   same once you're within OPEN[0].
-- Gem galaxy: Cantor dust of cubes, every cube 8 cubes a third its size on its corners, and the cross between them
-  (three slabs through its middle). As you come within OPEN[1] of a cube's size, its cross shrinks away: grooves open
-  in its faces and it splits into its 8 corners, which do the same once you're within OPEN[0]. Like the tetrahedron, a
-  real object you zoom into, every bigger cube exactly its corners and cross; the first version's gems (a cube and an
-  octahedron, an 8-point star from along each axis) budded 8 gems out of their centers as they shrank, which the user
-  saw as things changing as you came closer (2026-10-30). Their points stuck out past their parent's corners, so no
-  gem is its 8 corners' gems put together.
+- Cantor cubes: every cube 8 cubes a third its size on its corners, and the cross between them (three slabs through its
+  middle). As you come within OPEN[1] of a cube's size, its cross shrinks away: grooves open in its faces and it splits
+  into its 8 corners, which do the same once you're within OPEN[0]. Like the tetrahedron, a real object you zoom into,
+  every bigger cube exactly its corners and cross; the first version's gems (a cube and an octahedron, an 8-point star
+  from along each axis) budded 8 gems out of their centers as they shrank, which the user saw as things changing as you
+  came closer (2026-10-30). Their points stuck out past their parent's corners, so no gem is its 8 corners' gems put
+  together.
 
 Colors go by which corner of its parent a cell is (its digit), the same at every level, so loops don't change them;
 children take on theirs as they open. With the fog (Earth's air, the template's), things fade into the blue far away.

@@ -12,7 +12,7 @@ floor's settings, the add-on's constants the builds and the tick use, and where 
   flat-faced map. Its 3D frames as a cells map's (frames_of(): the settings, the pieces and parts.py's constants); the
   host makes the lattice the frames stand on from the faces (the engine's sub_pieces::lattice()), which for faces the
   rule's tiles are cut to (a girih mesh) needs each face's frame's turn and first corner's label (rule_faces()).
-- An endless fractal's map (fractal.py: the Sierpinski tetrahedron, the gem galaxy), written as <name>.fractal.json,
+- An endless fractal's map (fractal.py: the Sierpinski tetrahedron, the Cantor cubes), written as <name>.fractal.json,
   which the host tells by that suffix: its endless settings as the add-on keeps them, its anchor and horizon, the
   levels it may hold (its pool of level objects), the shapes its cells draw (their meshes, each face's tint and
   accent) and what the levels' geometry nodes are given (how far the fog lets them draw, the accent's turn of hue)
