@@ -34,6 +34,9 @@ wheels = [
   "./wheels/eternal_return_core-0.32.0-cp311-abi3-win_amd64.whl"
 ]
 
+[permissions]
+files = "Takes agents' changes through a folder, when turned on"
+
 [build]
 paths_exclude_pattern = [
   "__pycache__/",

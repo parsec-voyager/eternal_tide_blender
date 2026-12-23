@@ -38,6 +38,16 @@ Its options:
 
 The map is built from the object as it is drawn, modifiers included, so its shape can be changed before tiling. Tiling a shape takes a few seconds. The object itself is hidden, not changed, and Ctrl+Z undoes it all. The map comes with a scaling config, so clicking it in flight turns on Auto Scale to its surface and loops. It's drawn in its own colors, so the button sets the view's Solid shading to color by Attribute.
 
+### Design
+
+The Design panel keeps the open map's look in one place, as sliders: its fog distance, fog color and sunlight, and any setting of its own the map's builder added. It's there when the map has any of them. The X beside an added slider takes it out of the panel and leaves the setting as it is.
+
+### Agents
+
+An AI agent on your computer, such as Claude Code or Codex, can change the file you have open while you watch. Turn on Let Agents Change This File in the Agents panel (it's off each time Blender starts). Every change is one undo step with the agent's name and what it does, like "Claude: warmer colors", so Ctrl+Z takes it back, and Edit > Undo History shows a set of variations to pick from. Agents take turns: the panel shows whose turn it is and what they changed, and End Turn stops them. A change waits while you fly or are in the middle of something. Saving is left to you.
+
+It works through a folder of your own on your computer, with no server and no open port. An agent uses it with `tools/bridge.py` ([docs/bridge.md](docs/bridge.md)). What it runs can do anything a script in Blender can, so turn it on only for agents you trust.
+
 ### Scale
 
 This allows you to change the scale of the drone as you fly. This will change the scale of the drone object itself, so all of the physics scale proportionally. In other words, if you scale up the drone to twice the size, it will travel twice as fast and have twice as much momentum before coming to a stop. You can set the rate the drone scales with the "Scale Factor" input. If Scale Factor is set to 2, the scale of the drone will change by a factor of 2 every second (double or divide in half, depending on if being scaled up or down).

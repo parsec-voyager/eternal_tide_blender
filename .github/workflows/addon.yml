@@ -2,7 +2,8 @@
 # every module compiled and no top-level name defined twice, the manifest validated and the extension built for every
 # platform, then installed into a profile of its own, registered, turned off and on (tools/ci_register.py), and flown:
 # tools/selection_check.py (Select Nearest, auto scale's Max Distance) on a scene it builds from Blender's startup
-# scene and the add-on's Add Drone. Most of the repo's checks (tools/checks, tools/keeping_up.sh) need recorded maps and
+# scene and the add-on's Add Drone. The live bridge is checked in a Blender with a window, on a made-up screen drawn in
+# software (tools/bridge_check.py). Most of the repo's checks (tools/checks, tools/keeping_up.sh) need recorded maps and
 # flights kept on the author's machine; they're not here.
 name: add-on
 
@@ -39,7 +40,7 @@ jobs:
       - name: What Blender and the scripts need
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q zsh libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 libxrender1
+          sudo apt-get install -y -q zsh libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 libxrender1 xvfb mesa-vulkan-drivers
           echo "BLENDER=$HOME/blender/blender" >> "$GITHUB_ENV"
           echo "BLENDER_PYTHON=$(ls -d $HOME/blender/5.2/python/bin/python3.* | head -1)" >> "$GITHUB_ENV"
 
@@ -67,3 +68,9 @@ jobs:
 
       - name: Flown (Select Nearest, Max Distance)
         run: python3 tools/selection_check.py "$RUNNER_TEMP/profile" "$RUNNER_TEMP/selection" --from-scratch
+
+      - name: The live bridge, in a window
+        run: |
+          BLENDER_ARGS="--gpu-backend vulkan" xvfb-run -a -s "-screen 0 1600x1000x24" \
+            python3 tools/bridge_check.py "$RUNNER_TEMP/profile" "$RUNNER_TEMP/bridge" \
+            || { tail -n 40 "$RUNNER_TEMP/bridge/blender.log"; exit 1; }

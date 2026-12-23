@@ -8,7 +8,10 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
 ## What to run for a change
 
 - **Every push:** the add-on's CI (compile, `tools/checks/defined_twice.py`, the manifest, build, register, the
-  selection check).
+  selection check, the live bridge's check).
+- **The live bridge or the Design panel:** `tools/install_test.sh <profile>`, then `python3 tools/bridge_check.py
+  <profile> [<out>]`: the real command against a Blender with its window open, half a minute, never the user's own
+  Blender or bridge folder. It opens a window on the Mac's screen without taking the focus.
 - **Any add-on code change, or a new core wheel:** the smoke flight, real time so the core's decisions run (a
   frame-stepped flight takes the start path instead): `MODES=dive DIVE=8 BACK=4 tools/keeping_up.sh <out>
   ~/blender_tests/tile_object/tile_monkey.blend ~/blender_tests/tile_object/tile_monkey_penrose.blend
