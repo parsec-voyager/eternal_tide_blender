@@ -148,28 +148,27 @@ engine"; bugs found in it are still fixed. It needs a Blender restart after an i
 
 ## The Earth's frame rate in Blender
 
-The tiles' loader is documented at the top of `eternal_return/tiles3d.py`. What its tuning found (November 2026, on
-the fanless M1 Air):
+The tiles are streamed, selected and measured by the core (`EarthTiles`, the engine repo's `crates/earth`, which has
+the tuning); `eternal_return/tiles3d.py` draws them. What the tuning found (November 2026, on the fanless M1 Air, with
+the loader and the selection in Python still):
 
 - Free flight from place to place, not a dive, is the test: a dive streams little. Downtown Tokyo at 40 to 600 m
   among the towers is the hardest case.
 - The frame was CPU-bound on the main thread right at the vsync line: a warm Mac, or another app busy beside it,
   pushed every frame over. Two idle-spinning processes alone cost 1.4 ms a frame; the loader's threads run at
-  macOS's utility quality of service (`to_background()`).
-- The tree of tiles grew by thousands of nodes a second of flight (2 GB in five minutes) until it was pruned past
-  `NODES`.
+  macOS's utility quality of service.
 - Google's quota (200 tile requests a second) is the limit in a city: spend requests well rather than open more
-  connections (`RATE`). A tile arriving between a selection's walk and its trim was dropped and asked for again (up
-  to 11 times): wanted tiles are marked needed. Order: the ground first, then the coarsest on screen, then nearest
-  the view's middle measured at the parent (siblings together). A tileset's root tile comes with it (`ROOT_TILES`).
-- Motion (`tiles_motion`, on by default): a tile crossing the screen fast (`MOTION_SHARP` pixels a frame) refines
-  only into children already loaded, the drone's own ground excepted. The one visible trade-off: detail fills in as
-  the drone slows.
+  connections. Order: the ground first, then the coarsest on screen, then nearest the view's middle.
+- Motion (`tiles_motion`, on by default): a tile crossing the screen fast refines only into children already loaded,
+  the drone's own ground excepted. The one visible trade-off: detail fills in as the drone slows.
 - Drawing costs about 5.5 microseconds a tile; a tile's upload 0.25 to 0.94 ms by its texture's size (Blender makes
   textures only from float buffers).
 - Known: auto scale steps of 1.5 to 4 times in one draw some seconds into a dive, as finer tiles replace coarser
   ground under the drone (about 100 m higher or lower).
-- Each test Blender that loads the Earth is a billed Google session: count them.
+- Each test Blender that loads the Earth is a billed Google session: count them. A made-up Earth is free: the engine
+  crate's `synthetic::write_globe()` writes one to a folder, and a sphere map's "tiles" setting takes its
+  `tileset.json`'s path. Tiles stream only as a view draws them: with no window, a flight_sim probe that calls
+  `sphere.Floor().draw_view(..., into=<a GPUOffScreen>)` each frame.
 
 ## Controllers
 
