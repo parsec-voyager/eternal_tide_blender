@@ -1821,26 +1821,73 @@ def box_cut(level, world, faces, rows, ideal, counts, center, window):
     with np.errstate(over="ignore", invalid="ignore"):
         lo = np.where(valid[..., None], places, np.inf).min(axis=1)
         hi = np.where(valid[..., None], places, -np.inf).max(axis=1)
-        near = np.all((hi >= -window) & (lo <= window), axis=1)
+        # (a bar far wider than the box is cut down to it by halves: cut_down(), as the core's bars::cut_down)
+        wide = (hi - lo).max(axis=1) > BOX_WIDE * window
+        near = np.all((hi >= -window) & (lo <= window), axis=1) & ~wide
         inside = near & np.all((lo >= -window) & (hi <= window), axis=1)
     across = np.flatnonzero(near & ~inside)
     whole = np.flatnonzero(inside)
-    if not len(across):
+    cut = []                                                                        # (row, its corners (c, 2))
+    if len(across):
+        mixed = np.concatenate([places[across], ideal[across]], axis=2)             # (a, k, 5)
+        cut_counts = counts[across]
+        mixed, cut_counts = box_clip(mixed, cut_counts, window)
+        cut += [(int(row), mixed[i, :count, 3:]) for i, (row, count) in enumerate(zip(across, cut_counts))
+                if count >= 3]
+    for row in np.flatnonzero(wide):
+        count = int(counts[row])
+        left = cut_down(level, world, faces, rows[row], places[row, :count], ideal[row, :count], center, window)
+        if left is not None:
+            cut.append((int(row), left))
+    if not cut:
         return ideal[whole], counts[whole], whole
-    mixed = np.concatenate([places[across], ideal[across]], axis=2)                 # (a, k, 5)
-    cut_counts = counts[across]
+    # (those cut, in their rows' order: as the core's)
+    cut.sort(key=lambda found: found[0])
+    width = max([ideal.shape[1]] + [len(corners) for _row, corners in cut])
+    out = np.zeros((len(whole) + len(cut), width, 2))
+    out[:len(whole), :ideal.shape[1]] = ideal[whole]
+    for i, (_row, corners) in enumerate(cut):
+        out[len(whole) + i, :len(corners)] = corners
+    return (out, np.concatenate([counts[whole], np.array([len(corners) for _row, corners in cut], dtype=counts.dtype)]),
+            np.concatenate([whole, np.array([row for row, _corners in cut], dtype=whole.dtype)]))
+
+
+# A bar this many times the box's half side wide or more is cut down to it by halves (cut_down()): one narrower is cut
+# to the box as the flat polygon through its corners
+BOX_WIDE = 4.0
+
+
+def box_clip(mixed, counts, window):
+    """Polygons (a, k, 5: map units from the box's middle, then level units) cut to the box of half side window"""
     for axis in range(3):
         for sign in (1.0, -1.0):
             normal = np.zeros((len(mixed), 5))
             normal[:, axis] = sign
-            mixed, cut_counts = tiling.clip_half_planes(mixed, cut_counts, normal, np.full(len(mixed), window))
-    good = cut_counts >= 3
-    mixed, cut_counts, across = mixed[good], cut_counts[good], across[good]
-    width = max(ideal.shape[1], mixed.shape[1])
-    out = np.zeros((len(whole) + len(across), width, 2))
-    out[:len(whole), :ideal.shape[1]] = ideal[whole]
-    out[len(whole):, :mixed.shape[1]] = mixed[..., 3:]
-    return out, np.concatenate([counts[whole], cut_counts]), np.concatenate([whole, across])
+            mixed, counts = tiling.clip_half_planes(mixed, counts, normal, np.full(len(mixed), window))
+    return mixed, counts
+
+
+def cut_down(level, world, faces, tile, places, ideal, center, window):
+    """A bar far wider than the box (its corners places from the box's middle, map units; ideal in level units; of
+    the level's tile `tile`) cut to the box: to a box a quarter of its width first, what's left put back on the
+    surface, and again until it's within BOX_WIDE boxes, then to the box itself (its corners in level units), or None
+    if nothing of it is in the box. Between its corners the surface bulges away from the flat polygon through them,
+    by more than the box is wide where the bar is hundreds of boxes across: cut once, the bar the drone stood in was
+    cut away whole (the smooth Penrose monkey's slow dive in Godot, 22 December 2026; the core's bars::cut_down)."""
+    mixed = np.concatenate([places, ideal], axis=1)[None]                           # (1, c, 5)
+    counts = np.array([len(places)], dtype=np.int64)
+    while True:
+        own = mixed[0, :counts[0], :3]
+        wide = max(0.0, float((own.max(axis=0) - own.min(axis=0)).max()))
+        last = not wide > BOX_WIDE * window
+        mixed, counts = box_clip(mixed, counts, window if last else wide / BOX_WIDE)
+        if not len(counts) or counts[0] < 3:
+            return None
+        if last:
+            return mixed[0, :counts[0], 3:]
+        flat = np.nan_to_num(mixed[:, :counts[0], 3:], nan=0.0, posinf=np.inf, neginf=-np.inf)
+        mixed = mixed[:, :counts[0]].copy()
+        mixed[0, :, :3] = level.map_points(world, faces, np.array([tile]), flat)[0] - center
 
 
 # A coarse level's bar covers its box if it holds a disk this share of the box's half side (its cut corners are mapped

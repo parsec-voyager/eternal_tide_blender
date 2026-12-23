@@ -39,6 +39,9 @@ MAX_MODAL_INTERVAL = 0.1
 # there. At 500 times the scale, with a default clip start of 0.01 (50,000 times clip_start), float32 put the HUD
 # up to 0.8 px off on a 1920 px wide frame, and it shook. At 5,000 times clip_start it's at most 0.1 px.
 ORIGIN_DISTANCE = 5000.0
+# The least share of the drone's lengths from a surface a zoom held toward it leaves auto scale to keep, unless the drone is nearer
+# than that itself (the core's)
+LEAST_ZOOMED = 0.25
 
 # Tidal lock skips a tick that would turn the drone further than this, in radians. Flight bends the direction to the
 # selected object (or the point on it auto scale measures to) only a little each tick, but passing through it, or across
@@ -336,10 +339,13 @@ class FlightFeatures:
     _selected_obj_diff_vector = None
     _camera_moved = False
     _world_bvh = None
-    _auto_scale_mesh = False
+    # What auto scale measured by when it last ran: its Mesh setting and its Split Axes (get_split_axes_settings())
+    _auto_scale_measure = (False, None)
     # The selected object's diff vector when auto scale last scaled the drone, which it measures distance changes from.
     # Ticks it skips don't move it, and moves that aren't flight, like loops and zoom, scale it.
     _auto_scale_reference = None
+    # While zoom is held: how much further its moves have taken the reference than its own factor would (1: no further)
+    _auto_scale_zoomed_apart = 1.0
     # Max Distance's carry: how much loops have relabeled the world since the selection (the limit is measured where
     # the object was selected, and a loop scales the drone's distance about the point it measures to by its factor)
     _auto_scale_carry = 1.0
@@ -478,16 +484,22 @@ class FlightFeatures:
                                                                   drone_camera, scale_camera, scale_lens_clip,
                                                                   bounded_bool))
 
-            if dict_controls["zoom"] != 1.0:
+            zoomed = None
+            if dict_controls["zoom"] == 1.0:
+                self._auto_scale_zoomed_apart = 1.0
+            else:
                 drone_log_scale = dict_controls["zoom"]**self._modal_interval
                 scale_camera_zoom = bpy.context.scene.control_settings.scale_camera_zoom
                 scale_lens_clip_zoom = bpy.context.scene.control_settings.scale_lens_clip_zoom
 
-                self.scale(drone_log_scale, selected_obj, scale_camera_zoom, scale_lens_clip_zoom, bounded=False)
+                held = self.scale(drone_log_scale, selected_obj, scale_camera_zoom, scale_lens_clip_zoom, bounded=False)
+                # (a loop or fit_scale_range() moved it too: the jump goes by how the distance changed)
+                if not self._camera_moved:
+                    zoomed = drone_log_scale / held
                 self._camera_moved = True
 
             if self._camera_moved:
-                self.remeasure_selected_obj()
+                self.remeasure_selected_obj(zoomed=zoomed)
 
             self.orbit()
 
@@ -663,14 +675,21 @@ class FlightFeatures:
         if self._camera_moved:
             self.remeasure_selected_obj()
 
-    def remeasure_selected_obj(self, rescale_reference=True):
+    def remeasure_selected_obj(self, rescale_reference=True, zoomed=None):
         """Re-measure the distance to the selected object after loop, zoom, wrap or Keep Drone at Origin moved
         drone_camera, and scale auto scale's reference by how much the move changed it. Otherwise the next auto_scale
         would read that move as flight distance and rescale the drone by it.
 
         Wrap passes rescale_reference=False: in the repeating world it's for, the distance after the jump is the real
         one. Before it, a drone that flew out of the repeating part measures a meaningless distance, and scaling the
-        reference by that threw auto scale off."""
+        reference by that threw auto scale off.
+
+        A zoom by zoomed takes the reference to where it would have left the drone had it not flown since the zoom was
+        held, so what it did fly is what auto scale owes once it's let go (the core's zoom_reference(),
+        spec/features.md). A zoom takes a distance d to zoomed d and moves the surface by some more, the same wherever
+        the drone is over it. By how much the distance changed, each tick's move counted as a share of a distance the
+        drone had meanwhile flown close to, and a second's shares multiplied up: the drone was left the wrong size
+        (22 December 2026)."""
         self._camera_moved = False
 
         # Not for the camera (see get_camera_matrix()): the moves this follows can move the selected object too, which
@@ -686,7 +705,21 @@ class FlightFeatures:
         old_distance = self.get_auto_scale_distance(old_diff_vector)
         if old_distance > 0.0:
             new_distance = self.get_auto_scale_distance(self._selected_obj_diff_vector)
-            self._auto_scale_reference = self._auto_scale_reference * (new_distance / old_distance)
+            ratio = new_distance / old_distance
+            reference = self.get_auto_scale_distance(self._auto_scale_reference)
+            if zoomed is not None and reference > 0.0:
+                # Zoomed into the surface, there's no such distance: never under LEAST_ZOOMED of what the zoom's factor
+                # alone makes it, or the drone's own distance where that's nearer still (a zoom alone takes it there, and
+                # it's no flight)
+                by_factor = reference / self._auto_scale_zoomed_apart * zoomed
+                moved = max(new_distance + zoomed * (reference - old_distance), min(by_factor * LEAST_ZOOMED, new_distance))
+                if moved > 0.0:
+                    self._auto_scale_zoomed_apart = moved / by_factor
+                    ratio = moved / reference
+                else:
+                    self._auto_scale_zoomed_apart = 1.0
+                    ratio = by_factor / reference
+            self._auto_scale_reference = self._auto_scale_reference * ratio
         else:
             self._auto_scale_reference = self._selected_obj_diff_vector
 
@@ -1045,13 +1078,21 @@ class FlightFeatures:
         return coords.reshape(-1, 3) @ np.array(linear).T
 
     def auto_scale(self, selected_obj_diff_vector, selection_changed):
-        # Toggling mesh mode switches between origin and surface distances, so skip that tick instead of zooming by
-        # their ratio
-        auto_scale_mesh = bpy.context.scene.control_settings.auto_scale_mesh
-        mesh_mode_changed = auto_scale_mesh != self._auto_scale_mesh
-        self._auto_scale_mesh = auto_scale_mesh
+        # Toggling mesh mode switches between origin and surface distances, and Split Axes to another distance again, so
+        # skip that tick instead of zooming by their ratio
+        measure = (bool(bpy.context.scene.control_settings.auto_scale_mesh), self.get_split_axes_settings("auto_scale"))
+        measure_changed = measure != self._auto_scale_measure
+        if measure_changed:
+            # Max Distance From the Start's distance goes with it (held against another measure's, auto scale stopped):
+            # where the new measure has the drone at its starting size, as the core has it
+            if self._auto_scale_start is not None:
+                mesh, axes = self._auto_scale_measure
+                old = self.along_axes(self.get_selected_object_diff_vector(selected_obj, mesh), axes).length
+                new = self.get_auto_scale_distance(selected_obj_diff_vector)
+                self._auto_scale_start = new * max(1.0, self._auto_scale_start / old) if old > 0.0 and new > 0.0 else None
+            self._auto_scale_measure = measure
 
-        if mesh_mode_changed or selection_changed or not selected_obj_bool or self._auto_scale_reference is None:
+        if measure_changed or selection_changed or not selected_obj_bool or self._auto_scale_reference is None:
             # A new distance for the drone's scale to stay proportional to; the flight's first, Max Distance From the
             # Start's
             if self._auto_scale_start is None and selected_obj_bool:
@@ -1059,6 +1100,7 @@ class FlightFeatures:
                 if start > 0.0:
                     self._auto_scale_start = start
             self._auto_scale_reference = selected_obj_diff_vector
+            self._auto_scale_zoomed_apart = 1.0
             self._auto_scale_remainder = 1.0
             self._auto_scale_carry = 1.0
             return
@@ -1123,7 +1165,12 @@ class FlightFeatures:
         """diff_vector, or with Split Axes (auto scale's or tidal lock's, see get_split_axes_settings()), just its part
         along the chosen axes, in world space: from the drone camera to the closest point on the line (two axes) or
         plane (one axis) through the target they measure to."""
-        settings = self.get_split_axes_settings(prefix)
+        return self.along_axes(diff_vector, self.get_split_axes_settings(prefix))
+
+    @staticmethod
+    def along_axes(diff_vector, settings):
+        """diff_vector's part along the axes settings has (get_split_axes_settings()), in world space; all of it with
+        None"""
         if settings is None:
             return diff_vector
         axes, rotation = settings
