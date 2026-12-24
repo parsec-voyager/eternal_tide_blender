@@ -1,6 +1,7 @@
 # The add-on checked on every push, in Blender 5.2 headless on Linux: its wheels fetched as install.sh fetches them,
 # every module compiled and no top-level name defined twice, the manifest validated and the extension built for every
-# platform, then installed into a profile of its own, registered, turned off and on (tools/ci_register.py), and flown:
+# platform, then installed into a profile of its own, registered, turned off and on (tools/ci_register.py), the design
+# of maps made of copies of themselves checked (tools/copies_check.py), and flown:
 # tools/selection_check.py (Select Nearest, auto scale's Max Distance) on a scene it builds from Blender's startup
 # scene and the add-on's Add Drone, and tools/checks/new_map_floor.py (Tile Selected Object's floor in place). Most of
 # the repo's checks (tools/checks, tools/keeping_up.sh) need recorded maps and flights kept on the author's machine;
@@ -65,6 +66,10 @@ jobs:
           "$BLENDER" -b --factory-startup --command extension build --source-dir eternal_return --output-filepath "$RUNNER_TEMP/er.zip"
           "$BLENDER" -b --command extension install-file -r user_default --enable "$RUNNER_TEMP/er.zip"
           "$BLENDER" -b --python-exit-code 1 --python tools/ci_register.py
+
+      - name: Maps made of copies of themselves (the preview against the export)
+        run: |
+          "$BLENDER" -b --factory-startup --python-exit-code 1 --python tools/copies_check.py
 
       - name: Flown (Select Nearest, Max Distance)
         run: python3 tools/selection_check.py "$RUNNER_TEMP/profile" "$RUNNER_TEMP/selection" --from-scratch

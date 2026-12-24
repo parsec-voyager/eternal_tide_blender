@@ -26,6 +26,9 @@ are in [AGENTS.md](../AGENTS.md); this is the detail.
 - `~/blender_scripts/` holds the scripts written for the user to run in their own Blender.
 - The Godot game's maps are exported from these by `tools/export_map.py`, `export_scene.py` and `export_earth.py`
   into the engine repo's `godot/maps/` (git-ignored).
+- Maps made of copies of themselves (trees) are designed with `tools/copies_design.py`: its docstring says how one is
+  laid out (a collection for each kind of piece, an empty for each copy) and what its two modifiers, Limbs and Copies
+  (the preview), do. `tools/make_tree.py` makes a file to start from, a tree of nine branches or another file's.
 
 ## Every map built or edited
 
