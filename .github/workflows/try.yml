@@ -1,0 +1,18 @@
+# One trial (the engine's recordings remade on a Mac), never merged
+name: trial
+on:
+  push:
+    branches: [claude/project-thread-szed8r]
+jobs:
+  trial:
+    runs-on: macos-26
+    timeout-minutes: 50
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: {repository: parsec-voyager/eternal_tide, path: engine, ref: main}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - uses: dtolnay/rust-toolchain@stable
+      - run: zsh try/run.sh || true
