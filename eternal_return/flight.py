@@ -1963,12 +1963,15 @@ class FlightFeatures:
             if bounded:
                 # Bounded by the selected object's distance as auto scale measures it: along its Split Axes, if on
                 # (the core's lens_clip(), which Godot flies by; the whole way until 21 December 2026)
-                reach = self.get_auto_scale_distance(self._selected_obj_diff_vector)
+                # Or by the clip end where that's nearer: what's past it isn't drawn, and pushed toward it, the clip
+                # start went past the clip end, and nothing was drawn at all
+                bounded_buffer = 0.01
+                reach = min(self.get_auto_scale_distance(self._selected_obj_diff_vector),
+                            drone_camera.data.clip_end * (1 - bounded_buffer))
                 lens_distance = reach - drone_camera.data.clip_start
                 lens_log_distance = lens_distance - (lens_distance / lens_log_scale)
                 new_length = drone_camera.data.clip_start + lens_log_distance
 
-                bounded_buffer = 0.01
                 upper_bound = reach * (1 - bounded_buffer)
 
                 if upper_bound > lower_bound and selected_obj != drone_obj:
