@@ -14,11 +14,14 @@ numbers; the exit status is the number of failures. Names (all by default):
 - trigrid: Loop, an open grid of triangles, bent
 - uvsphere: Stam-Loop, quads with triangle fans at the poles (borders between quads and triangles)
 - monkey: Stam-Loop, Suzanne: open eye holes and a corner of two quads on two edges (her chin)
+- caps, cone: Catmull-Clark, faces of 12 and 7 sides beside quads and triangles (flown in a quad at each corner of
+  every face)
 
 What's checked on each:
 - corners: each face's corners where the vertices' limit points are (layout.surface_points(), what places a new map)
 - edges: two faces' points along the side they share, the same
-- opensubdiv (quads only): the surface's points against Blender's subdivision surface's limit (OpenSubdiv), level 5
+- opensubdiv (Catmull-Clark only): the surface's points against Blender's subdivision surface's limit (OpenSubdiv),
+  level 5
 """
 
 import importlib
@@ -37,9 +40,11 @@ sys.modules["er_checks"] = package
 layout = importlib.import_module("er_checks.layout")
 surface = importlib.import_module("er_checks.surface")
 
-MESHES = ("cube", "torus", "cylinder", "ico", "tetra", "octa", "trigrid", "uvsphere", "monkey")
+MESHES = ("cube", "torus", "cylinder", "ico", "tetra", "octa", "trigrid", "uvsphere", "monkey", "caps",
+          "cone")
 CHARTS = {"cube": "catmull_clark", "torus": "catmull_clark", "cylinder": "catmull_clark", "ico": "loop",
-          "tetra": "loop", "octa": "loop", "trigrid": "loop", "uvsphere": "stam_loop", "monkey": "stam_loop"}
+          "tetra": "loop", "octa": "loop", "trigrid": "loop", "uvsphere": "stam_loop", "monkey": "stam_loop",
+          "caps": "catmull_clark", "cone": "catmull_clark"}
 # The corners' places in a face's own parameters, in its corners' order, by its sides
 CORNERS = {4: np.array([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]),
            3: np.array([(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)])}
@@ -67,6 +72,10 @@ def made(name):
         bpy.ops.mesh.select_all(action='SELECT')
         bpy.ops.mesh.subdivide(number_cuts=2)
         bpy.ops.object.mode_set(mode='OBJECT')
+    elif name == "caps":
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=10.0, depth=20.0)
+    elif name == "cone":
+        bpy.ops.mesh.primitive_cone_add(vertices=7, radius1=10.0, depth=20.0)
     elif name == "ico":
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=10.0)
     elif name in ("tetra", "octa"):
@@ -113,13 +122,23 @@ def points(flown_map, faces, places):
     return np.frombuffer(found).reshape(-1, 3)
 
 
+def cut(mesh):
+    """Whether the mesh is flown in a quad at each corner of its faces, not its faces"""
+    return any(len(p.vertices) > 4 for p in mesh.polygons)
+
+
 def check_corners(name, mesh, flown_map, size):
     limits = layout.surface_points(mesh, CHARTS[name])
     faces = [p.index for p in mesh.polygons for _ in p.vertices]
-    places = np.concatenate([CORNERS[len(p.vertices)] for p in mesh.polygons])
+    if cut(mesh):
+        # (each corner's own quad starts at it)
+        faces, places = range(len(faces)), np.zeros((len(faces), 2))
+    else:
+        places = np.concatenate([CORNERS[len(p.vertices)] for p in mesh.polygons])
     vertices = [v for p in mesh.polygons for v in p.vertices]
     worst = float(np.abs(points(flown_map, faces, places) - limits[vertices]).max())
-    report(name, "corners", worst < 1e-9 * size, f"{len(faces)} corners, worst {worst:.3g} (size {size:.3g})")
+    # (the quads' own points are kept as float32)
+    report(name, "corners", worst < (1e-7 if cut(mesh) else 1e-9) * size, f"{len(faces)} corners, worst {worst:.3g} (size {size:.3g})")
 
 
 def check_edges(name, mesh, flown_map, size):
@@ -147,8 +166,10 @@ def check_opensubdiv(name, obj, flown_map):
     obj.modifiers.remove(modifier)
     size = float(np.ptp(V, axis=0).max())
     rng = np.random.default_rng(0)
-    faces = rng.integers(len(obj.data.polygons), size=300)
-    found = points(flown_map, faces, rng.integers(33, size=(300, 2)) / 32)
+    # (a cut face's quads are Blender's first level: 16 of the fifth's to a side, not 32)
+    count, steps = (len(obj.data.loops), 16) if cut(obj.data) else (len(obj.data.polygons), 32)
+    faces = rng.integers(count, size=300)
+    found = points(flown_map, faces, rng.integers(steps + 1, size=(300, 2)) / steps)
     worst = max(float(np.linalg.norm(V - p, axis=1).min()) for p in found)
     # (OpenSubdiv's points are float32: some 1e-7 of the size)
     report(name, "opensubdiv", worst < 1e-5 * size, f"worst {worst:.3g} off its level-5 limit (size {size:.3g})")
@@ -164,7 +185,8 @@ def main():
         flown_map = flown(obj, CHARTS[name])
         print(f"---- {name}: {len(mesh.polygons)} faces, {CHARTS[name]}")
         check_corners(name, mesh, flown_map, size)
-        check_edges(name, mesh, flown_map, size)
+        if not cut(mesh):
+            check_edges(name, mesh, flown_map, size)
         if CHARTS[name] == "catmull_clark":
             check_opensubdiv(name, obj, flown_map)
         print(f"     ({time.perf_counter() - start:.1f} s)")

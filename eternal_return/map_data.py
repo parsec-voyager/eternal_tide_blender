@@ -9,9 +9,9 @@ A mesh for a substitution rule (surface.SUBSTITUTION_RULES) has its faces labele
 - any rule's: each corner's place in the tiling's plane (corner attributes IDEAL + "0" to "3": a ring point in level 0's
   units) and each face's level 0 tile (face attributes TILE + "kind", "rot", "mirror", "tau_0" to "tau_3", in the same
   plane), the face a piece of it: a triangle, or a quad that's a parallelogram there, its first side a tile edge (unit
-  length, along a power of zeta) and counterclockwise. The tile is drawn cut to the face, so a tile split into faces any
-  way is drawn whole, and two tiles' faces meet edge to edge. A Darb-i Imam decagon or hexagon is rhombs, a bowtie
-  triangles; and any two girih tiles join seamlessly at a fold (each tile edge is a mirror line of everything drawn
+  length, along a power of zeta) and counterclockwise, or a face of more sides, all of them tile edges (a whole tile,
+  which the engine cuts into triangles). The tile is drawn cut to the face, so a tile split into faces any way is drawn
+  whole, and two tiles' faces meet edge to edge. A Darb-i Imam decagon or hexagon can be rhombs, a bowtie triangles; and any two girih tiles join seamlessly at a fold (each tile edge is a mirror line of everything drawn
   across it, at every depth: checked exactly to depth 3).
 """
 

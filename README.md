@@ -31,7 +31,7 @@ Its options:
 - **Tiles:**
   - Laid Out Quads lays about Tile Count quads over the shape, close to square everywhere (Blender's QuadriFlow, then adjusted). Corners where 3 or 5 tiles meet go where the shape needs them.
   - Laid Out Triangles lays about Tile Count triangles over it instead, close to equilateral, with mostly 6 meeting at each corner.
-  - Own Faces uses the object's own faces as they are.
+  - Own Faces uses the object's own faces as they are. If any has five or more sides, every face is cut into four-sided tiles, one at each corner.
   - A shape with one hole (a torus, a knotted tube, a mug) is laid out conformally instead: a perfectly regular grid of squares or triangles, every corner the same, with tiles shrinking smoothly toward the inside of the ring.
 - **Smooth:** fly over the tiles' smooth subdivision surface instead of their flat faces.
 - **Floor:** strapwork, the Inferno's stars, Penrose, or plain. On triangles, strapwork is the triangle version: gold frames and interlaced inner triangles. Penrose cuts every tile into rhombs, one at each corner, and they split by Penrose's rule, so the pattern never repeats at any level. Where the rhombs' corners don't add up to a full turn, the pattern has a small star of 4 or 6 rhombs.
