@@ -32,9 +32,10 @@ private-details check; never `git push --no-verify`.
 - Every sound is off until the pilot picks one (the user's, 23 December 2026). A scene saves its Drone Sound as a
   number (`sound.py`'s `SLOTS`): the numbers never change, so a choice once made stays.
 - `docs/`: [docs/testing.md](docs/testing.md) (what to run for a change, the flight harness, Fly by the Core,
-  measuring Blender's frame time, controllers, the harness's gaps) and [docs/maps.md](docs/maps.md) (building and
-  editing maps, keeping the user's changes, mass changes, loops and wraps without a jump, drivers, sky and fog). Keep
-  them current like this file.
+  measuring Blender's frame time, controllers, the harness's gaps), [docs/maps.md](docs/maps.md) (building and
+  editing maps, keeping the user's changes, mass changes, loops and wraps without a jump, drivers, sky and fog) and
+  [docs/bridge.md](docs/bridge.md) (changing the file the user has open, the Design panel). Keep them current like this
+  file.
 
 ## Building and installing
 
@@ -69,6 +70,7 @@ is in [docs/testing.md](docs/testing.md).
 - A core version also gets `tools/core_flight_check.py` (Fly by the Core against the add-on's own flight: its
   scenarios, and its map dives by name).
 - `tools/flight_sim.py` flies the real operator's tick headless, at the user's settings; always `--addon working`.
+- A change to `bridge.py`, `design.py` or `tools/bridge.py`: `tools/bridge_check.py` (a minute, a Blender window).
 - Flying (`er.fly`) needs the Blender window, a viewport and a game controller, so it can't run headless.
 
 ## Working with Blender
@@ -89,7 +91,11 @@ drivers, sky and fog) is in [docs/maps.md](docs/maps.md).
 - Throwaway scripts go in your scratch folder, never in a repo or the maps folder.
 - New maps start from `eternal_return.blend` (it has the user's scene settings, fps and the drone rig): open it and
   save under the new name with `bpy.ops.wm.save_as_mainfile(filepath=...)`.
-- Editing an existing map (the default): write the change as a script the user runs in their open Blender
+- Editing an existing map (the default): in the user's open Blender, through the live bridge (`tools/bridge.py`): each
+  change one undo step with your name on it, seen as it's made, their view and drone staying put. Its rules are in
+  [docs/bridge.md](docs/bridge.md): small steps, one agent's turn at a time, variations for the user to pick from,
+  never saving or undoing for them. The user turns it on (Eternal Tide > Agents).
+- With the bridge off: write the change as a script the user runs in their open Blender
   (Scripting workspace, Text Editor, Run Script), so their view and drone stay put and they save it. Save it in
   `~/blender_scripts/` and copy it to the clipboard with `pbcopy`. Each script checks `bpy.data.filepath` is the
   intended file, works in Object Mode, and ends with a popup summing up what it changed (print output isn't visible

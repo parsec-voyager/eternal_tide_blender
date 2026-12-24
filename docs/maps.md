@@ -58,6 +58,10 @@ template would lose that.
   views, edit it in a UI Blender (`Blender --no-window-focus <file> --python <script>`), and end the script with
   `os._exit(0)` after saving: `bpy.ops.wm.quit_blender()` overwrites the user's session-recovery `quit.blend`.
 
+## In the user's open Blender
+
+[bridge.md](bridge.md): each change one named undo step in the file they have open, and the Design panel's sliders.
+
 ## Mass map changes
 
 `python3 tools/batch_update.py <edit.py> [--save] [--maps LIST | --root DIR...] [--profile DIR] [--out DIR]`. The

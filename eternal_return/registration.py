@@ -3,7 +3,9 @@ panels.py), the scene attributes the settings are kept under, and the add-on's o
 import bpy
 
 from . import background
+from . import bridge
 from . import controls
+from . import design
 from . import flight
 from . import fractal
 from . import hud
@@ -35,12 +37,14 @@ CLASSES = (
     flight.ER_OT_ResetMinScale,
     flight.ER_OT_ResetMaxScale,
     operators.EternalReturnPreferences,
+    *design.CLASSES,
+    *bridge.CLASSES,
     *panels.PANELS,
 )
 
-# The add-on's own modules with draw handlers or load handlers, registered after the settings they read; solid_sky
-# before the floors' draw handlers (mandelbrot, sphere), so they draw over its fog layers.
-MODULES = (solid_sky, mandelbrot, sphere, parts, surface, hud_draw)
+# The add-on's own modules with draw handlers, load handlers or properties of their own, registered after the settings
+# they read; solid_sky before the floors' draw handlers (mandelbrot, sphere), so they draw over its fog layers.
+MODULES = (solid_sky, mandelbrot, sphere, parts, surface, hud_draw, design, bridge)
 
 
 def register():
