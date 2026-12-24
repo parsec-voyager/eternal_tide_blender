@@ -36,13 +36,30 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
-      - name: Blender
+      - name: Blender (kept between runs)
+        id: blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender.dmg
+          key: blender-${{ env.BLENDER_VERSION }}-macos-arm64
+
+      - name: Download Blender
+        if: steps.blender.outputs.cache-hit != 'true'
         run: |
-          # The mirrors first (download.blender.org turns automated clients away)
-          for mirror in https://mirrors.ocf.berkeley.edu/blender https://ftp.nluug.nl/pub/graphics/blender https://download.blender.org; do
-            curl -fsSL "$mirror/release/Blender5.2/blender-$BLENDER_VERSION-macos-arm64.dmg" -o $RUNNER_TEMP/blender.dmg && break
+          # The mirrors first (download.blender.org turns automated clients away), and all again if the network drops out
+          for try in 1 2 3 4; do
+            for mirror in https://mirrors.ocf.berkeley.edu/blender https://ftp.nluug.nl/pub/graphics/blender https://download.blender.org; do
+              curl -fsSL --speed-limit 100000 --speed-time 30 -o ~/blender.dmg \
+                "$mirror/release/Blender5.2/blender-$BLENDER_VERSION-macos-arm64.dmg" && break 2
+            done
+            sleep 30
           done
-          hdiutil attach -nobrowse -quiet -mountpoint $RUNNER_TEMP/blender $RUNNER_TEMP/blender.dmg
+          hdiutil verify -quiet ~/blender.dmg
+
+      - name: Install Blender
+        id: installed
+        run: |
+          hdiutil attach -nobrowse -quiet -mountpoint $RUNNER_TEMP/blender ~/blender.dmg
           sudo ditto $RUNNER_TEMP/blender/Blender.app /Applications/Blender.app
           /Applications/Blender.app/Contents/MacOS/Blender --version | head -1
 
@@ -54,9 +71,9 @@ jobs:
             || { tail -n 40 $RUNNER_TEMP/bridge/blender.log; exit 1 }
 
       - name: ONE RUN ONLY, hidden and covered windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: python3 tools/mac_try/hidden.py $RUNNER_TEMP/profile $RUNNER_TEMP/hidden
 
       - name: ONE RUN ONLY, the try in an own Blender, and its undo
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: zsh tools/mac_try/own.sh
