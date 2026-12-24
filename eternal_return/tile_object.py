@@ -238,8 +238,8 @@ class ER_OT_TileObject(bpy.types.Operator):
                                   "a shape that isn't one closed surface is merged anyway)", default=False)
     floor: bpy.props.EnumProperty(name="Floor", description="The motif drawn on every level's tiles",
                                   items=designs.FLOORS, default="strapwork")
-    frames: bpy.props.BoolProperty(name="Frames", description="Open 3D frames (posts, beams, horseshoe arches) "
-                                   "standing on every level's tiles", default=True)
+    frames: bpy.props.BoolProperty(name="Frames", description="Open 3D frames, posts and beams, standing on "
+                                   "every level's tiles", default=True)
     factor: bpy.props.IntProperty(name="Split", description="How many ways each level's tiles split along a side "
                                   "at the next (the map loops by its powers)", default=2, min=2, max=5)
 
