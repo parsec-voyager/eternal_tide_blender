@@ -320,6 +320,44 @@ def advance(drone_state, inputs, dt, recenter_distance):
     return drone_state, None
 
 
+def quaternion_multiply(a, b):
+    """The quaternion a then b (w, x, y, z), in float64"""
+    return (a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+            a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+            a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0])
+
+
+def conjugate(q):
+    return (q[0], -q[1], -q[2], -q[3])
+
+
+def turn_angles(before, after):
+    """The step's turn from orientation before to after, as the core's step makes it: XYZ Euler angles in the drone's
+    own axes (spec/physics.md)"""
+    return np.array(core.euler_xyz(quaternion_multiply(conjugate(before), after)))
+
+
+def trimmed(drone_state, inputs, dt, velocity, orientation):
+    """inputs (keyed as frame_inputs() has them) trimmed so that one step of dt from drone_state (advance()) ends at
+    velocity and orientation: the core's own flight steps every 0.01 s, a recording's replay once a frame, and the two
+    part by a step's error each frame. The gravity takes up the velocity's, the rates the turn's: nothing on a
+    straight flight, a hundredth of a m/s² while the thrust changes and up to a few percent of the rates in fast turns
+    about several axes at once, so the keyed sticks stay the pilot's. A turn the flight mode holds back (its angle
+    limit) stays short, and the next frame's takes it up."""
+    inputs = dict(inputs)
+    given = {"approach": 1.0, "ground": NO_GROUND}
+    for _ in range(3):
+        reached, _shift = advance(drone_state, {**inputs, **given}, dt, math.inf)
+        short = np.array(velocity) - np.array(reached.velocity)
+        inputs["gravity"] = tuple((np.array(inputs["gravity"]) + short / dt).tolist())
+        turn = (turn_angles(drone_state.orientation, orientation)
+                - turn_angles(drone_state.orientation, reached.orientation)) / dt
+        for name, more in zip(("pitch_rate", "roll_rate", "yaw_rate"), turn.tolist()):
+            inputs[name] += more
+    return inputs
+
+
 def approach_share(moved, way):
     """How much of a step's move (moved, world units) is made, with auto scale: all of it, unless it would carry the
     drone more than MOST_APPROACH of the way to what auto scale measured to at the last tick (way: from the drone to
@@ -476,13 +514,19 @@ class Recording:
         take.fcurves = {(fcurve.data_path, fcurve.array_index): fcurve for fcurve in take.channelbag.fcurves}
         return take
 
-    def restart(self, start_state):
-        """Record from start_state at the start frame"""
+    def restart(self, start_state, start_frame=None):
+        """Record from start_state at the start frame (moved to start_frame, if given)"""
+        if start_frame is not None:
+            self.start_frame = start_frame
         self.action[RECORDING_KEY] = {
             "start_frame": self.start_frame, "position": list(start_state.position),
             "velocity": list(start_state.velocity), "orientation": list(start_state.orientation), "dt": self.dt,
             "recenter_distance": self.recenter_distance}
         self.key_transform(self.start_frame)
+
+    def flown(self):
+        """Whether any frame of it has been flown (its inputs keyed)"""
+        return ("drone_recording.thrust", 0) in self.fcurves
 
     def start_state(self):
         start = self.action[RECORDING_KEY]

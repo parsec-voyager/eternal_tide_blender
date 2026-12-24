@@ -204,13 +204,16 @@ def draw_texts(context, view, texts):
 
 
 def hud_camera(context):
-    """The drone camera, when the view looks through it, else None"""
+    """The drone camera, when the view looks through it, else None. A view with Local Camera on has a camera of its own,
+    whatever the scene's is (none at all in the user's singularity map, where the HUD was missing until 24 December
+    2026)."""
     region_data = context.region_data
     if region_data is None or not region_data.is_perspective or region_data.view_perspective != 'CAMERA':
         return None
     scene = context.scene
     camera = scene.drone_rig.camera if hasattr(scene, "drone_rig") else None
-    if camera is None or scene.camera != camera:
+    space = context.space_data
+    if camera is None or camera != (space.camera if space.use_local_camera else scene.camera):
         return None
     return camera
 

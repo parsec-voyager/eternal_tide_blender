@@ -1,11 +1,11 @@
 """The sphere maps' Sierpinski motifs, filled color rather than lines on dark (sphere.py's "sierpinski" motif, the
 default; previewed in ~/blender_tests/sphere/tests/folds/cube_sphere_explorer.html, its "Layered" levels):
-- the cube's binary carpet (Carpet): Pascal's triangle mod 2 from every face's corners. Measured from a face's edges
-  toward its middle, a square is cut out at a level where both coordinates' binary digits there are 1: each cell of a
-  level has its quarter toward the face's middle cut out, outlined along its two inner sides. The face's middle is the
-  first level's cut-out, and three faces' right-angled gaskets meet at each cube corner.
-- the icosahedron's Sierpinski globe (Gasket): every triangle's middle quarter is cut out and outlined, at every level,
-  so all 20 faces are nested Sierpinski gaskets, five of them meeting at each of the icosahedron's 12 corners.
+- the cube's binary carpet (CARPET_SOURCE): Pascal's triangle mod 2 from every face's corners. Measured from a face's
+  edges toward its middle, a square is cut out at a level where both coordinates' binary digits there are 1: each cell
+  of a level has its quarter toward the face's middle cut out, outlined along its two inner sides. The face's middle is
+  the first level's cut-out, and three faces' right-angled gaskets meet at each cube corner.
+- the icosahedron's Sierpinski globe (GASKET_SOURCE): every triangle's middle quarter is cut out and outlined, at every
+  level, so all 20 faces are nested Sierpinski gaskets, five of them meeting at each of the icosahedron's 12 corners.
 A cut-out is colored by its level (its hue turns HUE_STEP a level), bright where its points have been cut out an odd
 number of times and dim where even, so nested cut-outs alternate. Every cut-out holds the pattern again, smaller, so a
 dive never ends in a flat patch.
@@ -19,173 +19,18 @@ Every edge is at 0, 1/2 or 1 of a level's cells, dyadic, so the GPU places it ex
 (sphere.py's lineAt()).
 - The carpet's cells are the lattice's, measured from the face's middle. The carpet is mirrored across the face's
   middle lines and the cube's edges, which are walls of the chart's domain, so a cell past one (only a pixel rounded
-  across it gets there) is read mirrored, and the plan's tests of the view fold it there too. A cut-out's count needs
-  every coarser level: the shader counts as it walks the levels, from the count above the levels it draws
-  (Carpet.cuts()).
+  across it gets there) is read mirrored, and the plan's tests of the view (the core's) fold it there too. A cut-out's
+  count needs every coarser level: the shader counts as it walks the levels, from the count above the levels it draws
+  (the plan's).
 - The gasket's count is the orientation of the triangle that's cut out: each cut turns a point's triangle round, so
   a cut-out pointing as its face does was cut an even number of times. Each level needs only its own place.
-"""
 
-import math
-from fractions import Fraction
+This is the shader's part; the levels' numbers and the colors come from the core's plan (sphere_sierpinski.rs).
+"""
 
 MOTIF = "sierpinski"
 
-# A level's shapes come in as its cells grow from SHOW_FROM to SHOW_FULL pixels across (the finest level drawn is the
-# first whose cells are SHOW_FROM pixels where the floor is finest)
-SHOW_FROM, SHOW_FULL = 4.0, 10.0
-# An outline's half-width: this share of a cell (the carpet's cell side, the gasket's triangle side), held between these
-# many pixels of footprint
-OUTLINE = 0.025
-OUTLINE_MIN, OUTLINE_MAX = 0.4, 1.0
-# The cut-outs' colors: hue by level, from HUE0 at the first; dim ones DIM of the bright ones' value
-HUE0, HUE_STEP = 0.58, 0.11
-SATURATION = 0.72
-DIM = 0.72
-# The outlines' color, and the color of what's never cut out (sRGB)
-INK = (14.0, 11.5, 33.2)
-UNCUT = (33.2, 25.5, 71.4)
-
-CUT, FAR = "cut", "far"
-# The cells (from the anchor's) a level's data says are out of reach
-OUT_OF_REACH = 2 ** 20
-
-
-def sphere_module():
-    """sphere.py, for what the motifs share with it (words(), the colors), imported when needed: sphere imports this
-    module"""
-    try:
-        from . import sphere
-    except ImportError:
-        import sphere
-    return sphere
-
-
-def reach(cells):
-    """A count of cells for the shader, or a big number of the same sign when it's out of reach (the sign compared, not
-    copied: a count past 2^1024, a level's cells from a dive that deep, has no float)"""
-    if abs(cells) < OUT_OF_REACH:
-        return float(cells)
-    return 1.0e9 if cells > 0 else -1.0e9
-
-
-def hole_srgb(index, odd):
-    """A cut-out's color (sRGB 0..255) at a pattern's level index (the carpet's level - 1, the gasket's level), bright
-    if its points were cut out an odd number of times"""
-    return sphere_module().hsv(HUE0 + HUE_STEP * index, SATURATION, 1.0 if odd else DIM)
-
-
-def hole_colors(index):
-    """hole_srgb()'s bright and dim colors, linear, for the shader"""
-    to_linear = sphere_module().srgb_to_linear
-    return to_linear(hole_srgb(index, True)), to_linear(hole_srgb(index, False))
-
-
-# ----- the cube's binary carpet -----
-
-def carpet_zone(c, extent, C, N, margin):
-    """Where a view is along one axis of the carpet at a level: c the folded anchor's coordinate (units from the face's
-    middle), extent the view's reach either side of it (units), C the level's cells (units) and margin how far (in
-    cells) the level's edges must stay for no pixel to cover them. CUT if the view stays in the cut-outs' half of a
-    cell ([0, 1/2] from the cell's side toward the face's middle), FAR if in the other half, else None. The view is
-    folded across the face's middle line (0) and the cube's edge (N) first, where the carpet is mirrored."""
-    lo, hi = Fraction(c) - extent, Fraction(c) + extent
-    if lo < 0:
-        lo, hi = Fraction(0), max(-lo, hi)
-    if hi > N:
-        lo, hi = min(lo, 2 * N - hi), Fraction(N)
-    M = int(N / C)
-    x_lo, x_hi = lo / C, hi / C
-    K = min(math.floor(x_lo), M - 1)
-    if x_hi > K + 1:
-        return None
-    near = 0 if K == 0 else margin           # across the middle line, the cut-out carries on mirrored
-    far = 0 if K == M - 1 else margin        # past the cube's edge, the cell is this one mirrored
-    if x_lo >= K + near and x_hi <= K + Fraction(1, 2) - margin:
-        return CUT
-    if x_lo >= K + Fraction(1, 2) + margin and x_hi <= K + 1 - far:
-        return FAR
-    return None
-
-
-class Carpet:
-    """The cube's binary carpet (see the module's docstring), for sphere.Plan and the shader: level ell's cells are
-    2N / 2^ell units, and its pattern's index (the explorer's level) is ell - 1"""
-
-    name = MOTIF
-    layout = "cube"
-    first_level = 1                  # level 1's cells are a face's quarters, which meet at its middle
-    base = UNCUT
-    finest_footprint = 1.0 / SHOW_FROM
-
-    def level_data_exact(self, world, level):
-        """The folded anchor's place in its cell of a level along a and b (three float32 words each), the cells from its
-        own below which the carpet is mirrored (the face's middle line) and from which on (the cube's edge), along
-        each, and the level's colors"""
-        sp = sphere_module()
-        C = world.cell(level)
-        M = 1 << (level - 1)
-        values, low, high = [], [], []
-        for c in (int(world.A_f[1]), int(world.A_f[2])):
-            q = Fraction(c) / C
-            K = math.floor(q)
-            values += sp.words(q - K)
-            low.append(reach(-K))
-            high.append(reach(M - K))
-        return {"words": values, "low": low, "high": high, "corner_low": reach(-M), "colors": hole_colors(level - 1),
-                "cell": C}
-
-    def corner_level_data(self, world, level):
-        """level_data_exact() measured from the cube's corner, (N, N), the start of the cells past the cube's edge"""
-        M = 1 << (level - 1)
-        return {"words": [0.0] * 6, "low": [reach(-M)] * 2, "high": [0.0, 0.0], "corner_low": reach(-M),
-                "colors": hole_colors(level - 1), "cell": None}
-
-    def level_rows(self, world, level, data, kappa_anchor, kappa_corner, fine):
-        """A level's rows of 4 for the shader's levelAt()"""
-        w, (low_a, low_b), (high_a, high_b) = data["words"], data["low"], data["high"]
-        bright, dim = data["colors"]
-        return [(kappa_anchor, kappa_corner, data["corner_low"], 0.0), tuple(w[0:4]), (w[4], w[5], low_a, high_a),
-                (low_b, high_b, 0.0, 0.0), (*bright, 0.0), (*dim, 0.0)]
-
-    def uniform_exact(self, world, level, extent, cuts_offset=0):
-        """Whether a level is one color over the view (offsets up to extent units along a and b from the folded
-        anchor): None if an edge or outline may pass through it, else the color of its cut-out covering the view, or
-        False if none (sphere.uniform_exact()'s). Exact, in Fractions; the edges kept 2 views' reach away, past a
-        pixel's outline and its own footprint. cuts_offset: cut-outs above a planet's handoff, not counted."""
-        C = world.cell(level)
-        e = Fraction(extent) / C
-        if e >= Fraction(1, 8):
-            return None
-        zones = [carpet_zone(int(c), Fraction(extent), C, world.N, 2 * e) for c in world.A_f[1:3]]
-        if FAR in zones:
-            return False
-        if zones == [CUT, CUT]:
-            return hole_srgb(level - 1, (self.cuts(world, level) - cuts_offset) % 2)
-        return None
-
-    def cuts(self, world, level):
-        """How many times (mod 2) the folded anchor is cut out at the levels from the first to level: at a level ell <=
-        n, a coordinate is in a cell's cut-out half where its bit n - ell is 0 (the cells are 2^(n + 1 - ell) units),
-        and below the unit lattice always (it's on the cells' sides toward the middle). On the cube's edge, never. Only
-        asked of a level whose cut-out covers the view, so the anchor is on no coarser level's edge (but the middle
-        line's, where the carpet is mirrored)."""
-        n, N = world.n, world.N
-        a, b = int(world.A_f[1]), int(world.A_f[2])
-        if a == N or b == N:
-            return 0
-        above = min(level, n)
-        bits = ((a | b) >> (n - above)) & ((1 << above) - 1)
-        count = above - bin(bits).count("1") + max(0, level - n)
-        return count % 2
-
-    def paint_source(self):
-        return CARPET_SOURCE
-
-    def defines(self, info):
-        defines(info)
-
-
+# The cube's
 CARPET_SOURCE = """
 // How much a level shows, its cells 1 / F pixels across (F the footprint in cells), and whether it's too fine for any
 float showLevel(float F) { return smoothstep(SHOW_FROM, SHOW_FULL, 1.0 / max(F, 1.0e-30)); }
@@ -321,69 +166,7 @@ vec4 foldInfo(mat3 F)
 }
 """
 
-
-# ----- the icosahedron's Sierpinski globe -----
-
-class Gasket:
-    """The icosahedron's Sierpinski globe (see the module's docstring), for sphere.Plan and the shader: level ell's
-    triangles are N / 2^ell units on a side, and its pattern's index is ell. Places are in skew coordinates (I, J, and
-    I + J, of which a triangle's height is 1), as sphere_ico's rosettes': the middle lines of a level's triangles are
-    where any of them is k + 1/2, and a triangle points as its face does where I + J's cell is I's plus J's."""
-
-    name = MOTIF
-    layout = "ico"
-    first_level = 0                  # level 0's triangle is the face
-    base = UNCUT
-    finest_footprint = 1.0 / SHOW_FROM
-
-    def level_data_exact(self, world, level):
-        """The folded anchor's place in its triangle of a level, I, J and I + J (three float32 words each), how many
-        cells it is from V (the domain's corner, for the shader's error bounds) and the level's colors"""
-        sp = sphere_module()
-        C, ((kI, rI), (kJ, rJ)) = world.level_cell(level)
-        values = []
-        for r in (rI, rJ, rI + rJ):
-            values += sp.words(r)
-        return {"words": values, "to_corner": reach(kI + kJ + 2), "colors": hole_colors(level), "cell": C}
-
-    def corner_level_data(self, world, level):
-        """level_data_exact() measured from V, a corner of every level"""
-        return {"words": [0.0] * 9, "to_corner": 0.0, "colors": hole_colors(level), "cell": None}
-
-    def level_rows(self, world, level, data, kappa_anchor, kappa_corner, fine):
-        w = data["words"]
-        bright, dim = data["colors"]
-        return [(kappa_anchor, kappa_corner, data["to_corner"], 0.0), tuple(w[0:4]), tuple(w[4:8]), (w[8], 0.0, 0.0, 0.0),
-                (*bright, 0.0), (*dim, 0.0)]
-
-    def uniform_exact(self, world, level, extent):
-        """Carpet.uniform_exact() for the gasket: the view reaches 2 e in skew units (e its extent in triangle sides),
-        and its middle lines are kept as far again away. Past the domain's walls the lattice carries on mirrored, and
-        so do the middle lines and cut-outs (only their brightness would turn, across a face's edge, which no cut-out
-        crosses)."""
-        C, ((kI, rI), (kJ, rJ)) = world.level_cell(level)
-        e = Fraction(extent) / C
-        if e >= Fraction(1, 8):
-            return None
-        half = Fraction(1, 2)
-        rS = rI + rJ
-        fS = rS - math.floor(rS)
-        if min(abs(rI - half), abs(rJ - half), abs(fS - half)) <= 4 * e:
-            return None
-        up = rS < 1
-        cut = (rI < half and rJ < half and fS > half) if up else (rI > half and rJ > half and fS < half)
-        return hole_srgb(level, up) if cut else False
-
-    def cuts(self, world, level):
-        return 0
-
-    def paint_source(self):
-        return GASKET_SOURCE
-
-    def defines(self, info):
-        defines(info)
-
-
+# The icosahedron's
 GASKET_SOURCE = """
 float showLevel(float F) { return smoothstep(SHOW_FROM, SHOW_FULL, 1.0 / max(F, 1.0e-30)); }
 bool tooFine(float F) { return F * SHOW_FROM >= 1.0; }
@@ -475,19 +258,3 @@ vec4 foldInfo(mat3 F)
     return vec4(0.0);
 }
 """
-
-
-def defines(info):
-    """Both motifs' shader defines"""
-    sp = sphere_module()
-    info.define("SHOW_FROM", repr(SHOW_FROM))
-    info.define("SHOW_FULL", repr(SHOW_FULL))
-    info.define("OUTLINE", repr(OUTLINE))
-    info.define("OUTLINE_SKEW", repr(OUTLINE * 2.0 / math.sqrt(3.0)))
-    info.define("OUTLINE_MIN", repr(OUTLINE_MIN))
-    info.define("OUTLINE_MAX", repr(OUTLINE_MAX))
-    info.define("INK", sp.glsl_vec3(INK))
-
-
-CARPET = Carpet()
-GASKET = Gasket()

@@ -10,13 +10,16 @@ It began as a fork of Globglob's (Arthur Blaquart) DroneCam add-on and has since
 
 ### Install
 
-Eternal Tide needs Blender 5.2 or later, on macOS (Apple silicon), Windows (x64) or Linux (x64), and a game controller: an RC radio that connects over USB as a joystick (like a RadioMaster on EdgeTX), or a gamepad (Xbox and others), read through SDL. Download the zip for your platform from the [releases](https://github.com/parsec-voyager/eternal_tide_blender/releases), then in Blender use Edit > Preferences > Get Extensions > Install from Disk. The Eternal Tide tab is in the 3D viewport's sidebar (N).
+Eternal Tide needs Blender 5.2 or later, on macOS (Apple silicon), Windows (x64) or Linux (x64), and a game controller: an RC radio that connects over USB as a joystick (like a RadioMaster on EdgeTX), or a gamepad (Xbox and others), read through SDL. There's no release to download at the moment, so build it from a clone of this repository:
 
-To build it from source, `eternal_return/install.sh` builds and installs it into Blender on macOS, and `tools/build_release.sh` builds one zip per platform into `dist/`. The core's wheels come from its own repository's releases ([eternal_return_core](https://github.com/parsec-voyager/eternal_tide), `tools/update_core_wheel.sh <tag>`).
+- On macOS, `eternal_return/install.sh` builds it and installs it into Blender.
+- On Linux, `BLENDER=/path/to/blender tools/build_release.sh` (it needs zsh) builds one zip per platform into `dist/`. In Blender, use Edit > Preferences > Get Extensions > Install from Disk with yours. The scripts don't run on Windows, but the Windows zip they make installs there the same way.
+
+The Eternal Tide tab is then in the 3D viewport's sidebar (N). To update, install it again the same way; if the tab then asks for it, restart Blender. The core's wheels come from its own repository's releases ([eternal_return_core](https://github.com/parsec-voyager/eternal_tide), `tools/update_core_wheel.sh <tag>`).
 
 ### Physics
 
-The drone flies on the Eternal Tide core, a compiled module bundled with the add-on, in double precision. Each flight goes on from where the last one stopped, at the same position, orientation and speed, so stopping and starting again doesn't move the view. The physics settings (mass, gravity, ground, drag, air density and camera tilt) are the scene's, in the Drone panel. Add Drone builds the drone and its camera.
+The drone flies on the Eternal Tide core, a compiled module bundled with the add-on, in double precision. Each flight goes on from where the last one stopped, at the same position, orientation and speed, so stopping and starting again doesn't move the view. The physics settings (mass, gravity, ground, drag, air density and camera tilt) are the scene's, in the Drone panel. Add Drone builds the drone and its camera, which is also the scene's camera if it had none.
 
 Record (in the Record panel) records a flight's inputs: the sticks, and everything else the physics are given each frame, along with the Drone's own scaling, orbits and moves, keyed on the Drone. Afterwards the timeline goes back to where the flight started, and playing it replays the flight exactly. The keyed sticks (Thrust, Pitch, Roll and Yaw Rate under Drone Recording) can be edited in the Graph Editor, and the replay flies the edited sticks from the next jump of the timeline on. Bake Animation bakes the replay into an editable camera. A flight without Record keeps the last recording in the file but takes it off the Drone; assign it back (as the Drone's action) to replay it again. Record Camera, which keys the camera itself every tick, is still the way to record everything else the add-on does, like loops of an endless map.
 
@@ -37,6 +40,16 @@ Its options:
 - **Merge Parts:** makes overlapping pieces one surface first.
 
 The map is built from the object as it is drawn, modifiers included, so its shape can be changed before tiling. Tiling a shape takes a few seconds. The object itself is hidden, not changed, and Ctrl+Z undoes it all. The map comes with a scaling config, so clicking it in flight turns on Auto Scale to its surface and loops. It's drawn in its own colors, so the button sets the view's Solid shading to color by Attribute.
+
+### Design
+
+The Design panel keeps the open map's look in one place, as sliders: its fog distance, fog color and sunlight, and any setting of its own the map's builder added. It's there when the map has any of them. The X beside an added slider takes it out of the panel and leaves the setting as it is.
+
+### Agents
+
+An AI agent on your computer, such as Claude Code or Codex, can change the file you have open while you watch. Turn on Let Agents Change This File in the Agents panel (it's off each time Blender starts). Every change is one undo step with the agent's name and what it does, like "Claude: warmer colors", so Ctrl+Z takes it back, and Edit > Undo History shows a set of variations to pick from. Agents take turns: the panel shows whose turn it is and what they changed, and End Turn stops them. A change waits while you fly or are in the middle of something. Saving is left to you.
+
+It works through a folder of your own on your computer, with no server and no open port. An agent uses it with `tools/bridge.py` ([docs/bridge.md](docs/bridge.md)). What it runs can do anything a script in Blender can, so turn it on only for agents you trust.
 
 ### Scale
 
@@ -82,7 +95,7 @@ Solid Fog (on by default) draws a map's fog in Solid mode too, so far things fad
 
 The HUD subpanel (in the Eternal Tide side panel, above Controls) has every HUD display together: Crosshairs, Ring, Gimbals, Gimbal Values, Altitude, Speed, Scale and Scale Speed (each scene saves its own), plus Horizon with its Mesh, Velocity, and Solid Fog. Gimbals shows where each stick is, in a square under the ring (throttle and yaw on the left, pitch and roll on the right); Gimbal Values adds their positions in percent, and Deadzones shades, on each stick axis, the positions the deadzone of the control mapped to that axis takes in (from the Controls settings: about the center, or for a throttle, orbit, click or brake on the whole stick, at its low end). The squares show the controller's axes 0-3 (a radio's AETR order: right stick across and up, left stick up and across), so a band follows your axis mapping: with Yaw mapped to axis 0, Yaw's deadzone is on the right stick's across.
 
-The HUD is drawn straight into the view looking through the drone camera (draw handlers, like the sphere maps' floors), from the very view Blender draws each frame with, just past the lens clip, the same size on screen at any scale. It's not an object, so it costs the scene nothing to evaluate, and its text is drawn as text, not made into meshes every frame. Its lines are flat, light grey in Solid mode and dark in Material Preview and Rendered. Like any draw handler, it needs the viewport's overlays on.
+The HUD is drawn straight into every view looking through the drone camera, as the scene's camera or the view's own (Local Camera) (draw handlers, like the sphere maps' floors), from the very view Blender draws each frame with, just past the lens clip, the same size on screen at any scale. It's not an object, so it costs the scene nothing to evaluate, and its text is drawn as text, not made into meshes every frame. Its lines are flat, light grey in Solid mode and dark in Material Preview and Rendered. It's there with the viewport's overlays off too.
 
 **In Renders** shows the HUD in renders through the drone camera too: it's built as objects under the camera (Drone HUD and its text), disabled in the viewport, where the drawn HUD is, and remade before every frame. A recording keeps what the HUD showed on every frame (the sticks and the readouts), so a recorded flight renders, and plays back in the viewport, with its HUD as you flew it. Turning it on locks the interface while rendering (Render > Lock Interface), which changing objects from a frame handler needs. Bake Animation's Baked Drone Camera has no HUD.
 
@@ -119,4 +132,4 @@ The brake is very handy when flying in zero gravity. When the brake is active, i
 
 ### License
 
-Eternal Tide is free software under the GNU General Public License, version 3 or later (LICENSE), as Blender add-ons are: they run on Blender's Python API, which is covered by Blender's own GPL. The Eternal Tide core it flies on is MIT licensed. The drone sounds are the add-on's own, synthesized by tools/make_sounds.py, which makes them again.
+Eternal Tide is free software under the GNU General Public License, version 3 or later (LICENSE), as Blender add-ons are: they run on Blender's Python API, which is covered by Blender's own GPL. It began as a modified copy of DroneCam 2.3.0, copyright 2025 Arthur Blaquart, licensed under the GPL 3.0; little of that code is left, and what is stays its author's. The Eternal Tide core it flies on is MIT licensed. The drone sounds are the add-on's own, synthesized by tools/make_sounds.py, which makes them again.

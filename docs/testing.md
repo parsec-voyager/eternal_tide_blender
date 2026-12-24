@@ -8,7 +8,11 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
 ## What to run for a change
 
 - **Every push:** the add-on's CI (compile, `tools/checks/defined_twice.py`, the manifest, build, register, the
-  selection check).
+  selection check, the live bridge's check).
+- **The live bridge or the Design panel:** `tools/install_test.sh <profile>`, then `python3 tools/bridge_check.py
+  <profile> [<out>]`: the real command against a Blender with its window open, a minute, never the user's own
+  Blender or bridge folder. It opens a window on the Mac's screen without taking the focus. The label `mac` on a pull
+  request runs it on one of GitHub's Macs instead (`.github/workflows/mac.yml`), put on some 20 s after the push.
 - **Any add-on code change, or a new core wheel:** the smoke flight, real time so the core's decisions run (a
   frame-stepped flight takes the start path instead): `MODES=dive DIVE=8 BACK=4 tools/keeping_up.sh <out>
   ~/blender_tests/tile_object/tile_monkey.blend ~/blender_tests/tile_object/tile_monkey_penrose.blend
@@ -33,6 +37,9 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
 - **A core version:** also `tools/core_flight_check.py <work> [names]` (Fly by the Core against the add-on's own
   flight, below): its scenarios, and the map dives when named (`darb_dive sphere_dive earth_dive gems_dive
   mandelbrot_dive mandelbrot_climb google_earth_dive`).
+- **The design of maps made of copies of themselves** (`tools/copies_design.py`, its preview and its export):
+  `tools/copies_check.py` (on GitHub too), no map needed. After a change to the rules' format, its `--record` for the
+  engine's own test.
 - **Loops, wraps, anchors or recenters:** the same flights' SEAM and POP events, then the frames themselves (a floor
   rebuild's POP is the harness's, not the map's).
 - **The floor tick's pieces in the core:** the shadow probes with the dev wheel (`tools/probes/motion_check.py`,
@@ -45,9 +52,14 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   `tools/checks/` (`keep_near.py`, `lattice_near.py`, `giant_pieces.py`, `mesh_lattice.py`, `cells.py`, `below.py`;
   `face_grids.py` for grid sizing; `subdivision_check.py`; `below_after_loop.py`).
 - **Draw handlers, timers or draw order:** the real operator in a UI Blender (below): frame stepping hides them.
+- **Which views the HUD is in, or Add Drone:** `tools/checks/hud_view.py` (a few seconds; in the CI too).
 - **Auto scale or the zoom control:** `tools/checks/zoom_release.py` (about a minute).
+- **Tile Selected Object, or how a floor and its levels are placed:** `tools/checks/new_map_floor.py` (10 s; in the CI
+  too).
+- **Lens Clip:** `tools/checks/lens_clip_end.py` (a few seconds).
 - **Drivers, or anything a build or edit script writes into maps' drivers:** `tools/checks/drivers_valid.py` on the
   maps, with the add-on and with `--factory-startup` (a driver that errors once is switched off for the session).
+- **How Tile Selected Object lays a shape out (layout.py):** `tools/checks/tile_shapes.py` (about 20 s).
 - A Blender-only look or feel issue may wait until the user flies Blender; when one turns up, it's a test gap like
   any other.
 
@@ -115,13 +127,32 @@ Gotchas:
 The Extras switch "Fly by the Core (Experimental)" (`flight_options.core_flight`, off by default) flies the add-on by
 the core's flight (`crates/flight`, the same as Godot's) through `eternal_return/core_flight.py`, once a frame (not
 per tick: 100 Hz ticks against 60 Hz frames juddered). Loops and recenters stay the add-on's own decisions, the drone
-moved through `flight.move_drone()` and `rig_moved()`. It's parked with the engine repo's TODO "Blender on the Rust
-engine"; bugs found in it are still fixed. It needs a Blender restart after an install.
+moved through `flight.move_drone()` and `rig_moved()`. It flies everything the add-on's own flight does, recorded or
+parented too, and needs core 0.33.0 (an older one flies by the add-on, and says so). The add-on's own flight goes once
+the user has flown this one (the engine repo's TODO.md, 6c). It needs a Blender restart after an install.
 
 - `tools/core_flight_check.py` flies the switch against the add-on's own flight (0.3 to 1% apart, per-frame
-  against per-tick physics; off, byte-identical): its scenarios (with TILTED, LONGER, MOVED) and its map dives.
-  Known: `scale_up_moved_stale` about 9.75%; `gems_dive` ends a loop apart; the core applies a clicked config's new
-  scale limits one tick earlier than the add-on.
+  against per-tick physics; off, byte-identical): its scenarios (with TILTED, LONGER, MOVED and MORE: recordings,
+  parented drones, Ground, a moving target, the camera's limits, Wrap, altitude), its map dives (when named), those
+  recorded (`darb_record sphere_record mandelbrot_record`), those with Wrap on (`sphere_wrapped plane_wrapped`, ranges
+  no dive leaves: each line exactly its dive's without), those that end in orbit or zoom held (`plane_orbit plane_zoom
+  sphere_orbit`: both flights hold their height), `torus_orbit` (Tidal Lock on with its Mesh off, orbit held some 50
+  levels down: the view's turn changes by under 2 degrees from one frame to the next, 19 when it jumped), and
+  `plane_ride` (a drone at its Max Scale on a turning carrier: no loops). A recording must say `REPLAY exact` and its
+  TIMELINE about 0. The `plane_` ones need `tools/make_test_maps.py`'s endless plane, and `sphere_orbit` its sphere
+  (some 80 levels deep in 9 s).
+  Known: `scale_up_moved_stale` about 9.75%; `lens_clip_bounded` 10.7% (the clip); `gems_dive` ends a loop apart; the
+  core applies a clicked config's new scale limits one tick earlier than the add-on; 3 m from a surface at 24 fps, a
+  dive is 10% apart (the add-on's auto scale is a frame late). The add-on's own flight, not the core's: `ground` flies
+  through Ground Height (it takes the Drone's own Z for height, sideways on Add Drone's rig), a surface that moves over
+  the drone goes through it at full throttle (`target_moves` flies at half), a recording's TIMELINE is a frame off at
+  each loop (`record_loops`, the maps'), and with Scale Camera off the camera shrinks with a drone scaled up by hand past
+  the camera's own Max Scale (the core's keeps its size). The Camera control stops up to a frame's step short of its
+  limit by the core (0.4% at 144 fps, 5% at 15).
+- With no Mac, on Linux: `pip install bpy` (5.2, Python 3.13) and `pysdl2-dll`, a `blender` script that reads Blender's
+  command line and runs it on the `bpy` module, and `BLENDER=<it> CORE_REPO=<the engine repo, its binding built into
+  python/eternal_return_core> FEATURES_SCENE=<a cube named Target, as the engine's tools/record_reference_features.py
+  has it> TEST_MAPS=<a folder tools/make_test_maps.py filled>`. All 44 scenarios fly in about a minute, split in four.
 - The engine repo's `tools/core_shadow_probe.py` and `core_shadow_all.py` fly the core in the add-on's shadow, tick
   by tick. Build `Scene(surface=True)` for anchored and endless maps; apply the host's relabels before the core's
   step; catch endless recenters at `endless.shift_anchor`; the place tolerance counts relabel lengths.
@@ -145,28 +176,27 @@ engine"; bugs found in it are still fixed. It needs a Blender restart after an i
 
 ## The Earth's frame rate in Blender
 
-The tiles' loader is documented at the top of `eternal_return/tiles3d.py`. What its tuning found (November 2026, on
-the fanless M1 Air):
+The tiles are streamed, selected and measured by the core (`EarthTiles`, the engine repo's `crates/earth`, which has
+the tuning); `eternal_return/tiles3d.py` draws them. What the tuning found (November 2026, on the fanless M1 Air, with
+the loader and the selection in Python still):
 
 - Free flight from place to place, not a dive, is the test: a dive streams little. Downtown Tokyo at 40 to 600 m
   among the towers is the hardest case.
 - The frame was CPU-bound on the main thread right at the vsync line: a warm Mac, or another app busy beside it,
   pushed every frame over. Two idle-spinning processes alone cost 1.4 ms a frame; the loader's threads run at
-  macOS's utility quality of service (`to_background()`).
-- The tree of tiles grew by thousands of nodes a second of flight (2 GB in five minutes) until it was pruned past
-  `NODES`.
+  macOS's utility quality of service.
 - Google's quota (200 tile requests a second) is the limit in a city: spend requests well rather than open more
-  connections (`RATE`). A tile arriving between a selection's walk and its trim was dropped and asked for again (up
-  to 11 times): wanted tiles are marked needed. Order: the ground first, then the coarsest on screen, then nearest
-  the view's middle measured at the parent (siblings together). A tileset's root tile comes with it (`ROOT_TILES`).
-- Motion (`tiles_motion`, on by default): a tile crossing the screen fast (`MOTION_SHARP` pixels a frame) refines
-  only into children already loaded, the drone's own ground excepted. The one visible trade-off: detail fills in as
-  the drone slows.
+  connections. Order: the ground first, then the coarsest on screen, then nearest the view's middle.
+- Motion (`tiles_motion`, on by default): a tile crossing the screen fast refines only into children already loaded,
+  the drone's own ground excepted. The one visible trade-off: detail fills in as the drone slows.
 - Drawing costs about 5.5 microseconds a tile; a tile's upload 0.25 to 0.94 ms by its texture's size (Blender makes
   textures only from float buffers).
 - Known: auto scale steps of 1.5 to 4 times in one draw some seconds into a dive, as finer tiles replace coarser
   ground under the drone (about 100 m higher or lower).
-- Each test Blender that loads the Earth is a billed Google session: count them.
+- Each test Blender that loads the Earth is a billed Google session: count them. A made-up Earth is free: the engine
+  crate's `synthetic::write_globe()` writes one to a folder, and a sphere map's "tiles" setting takes its
+  `tileset.json`'s path. Tiles stream only as a view draws them: with no window, a flight_sim probe that calls
+  `sphere.Floor().draw_view(..., into=<a GPUOffScreen>)` each frame.
 
 ## Controllers
 
@@ -226,3 +256,7 @@ engine repo's `docs/testing.md`.
   ways (an error message in a tool's output is read, not taken for noise).
 - 12-22 the drone's size after a held zoom was never measured: wrong after flying at a surface, then, that mended, after
   a zoom alone close to one -> `tools/checks/zoom_release.py`.
+- 12-23 a new map was only ever looked at in flight, where its floor had been placed again: drawn about the drone, away
+  from the map, until then -> `tools/checks/new_map_floor.py`.
+- 12-23 Lens Clip was never held with its object past the clip end: the clip start went past it and nothing was drawn ->
+  `tools/checks/lens_clip_end.py`.

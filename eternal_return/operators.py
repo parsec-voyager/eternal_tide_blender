@@ -48,15 +48,13 @@ class FlightOptions(bpy.types.PropertyGroup):
         subtype='PERCENTAGE', precision=0)
     drone_sound: bpy.props.EnumProperty(
         name="Drone Sound", description="The sound the drone makes while flying",
-        items=[(name, text, f"Play {name} while flying") for name, text, _speed in sound.SOUNDS],
-        default=sound.SOUNDS[0][0])
+        items=sound.ITEMS, default=sound.NO_SOUND)
     # Here, not among the controls' settings: those are the flight's, which the exporters write for Godot's host and
     # Store Controls keeps, and this switch is Blender's alone (Godot always flies by the core)
     core_flight: bpy.props.BoolProperty(
         name="Fly by the Core",
         description="Experimental: fly the drone by the Eternal Tide core's flight, the one the Godot host flies, "
-                    "instead of the add-on's own, from the next flight on. With Record on, or the Drone parented to "
-                    "another object, the drone flies by the add-on as before",
+                    "instead of the add-on's own, from the next flight on",
         default=False)
 
 
@@ -91,7 +89,7 @@ class ER_OT_Fly(flight.FlightFeatures, bpy.types.Operator):
         return controls.map_controls(axes, bpy.context.scene), axes
 
     def update_sound(self, context):
-        """The propellers follow the throttle: its thrust as a fraction of the Maximum Thrust"""
+        """The drone's sound follows the throttle: its thrust as a fraction of the Maximum Thrust"""
         if self._sound is None:
             return
         power = context.scene.control_settings.max_thrust
@@ -202,7 +200,8 @@ def remove_drones():
 
 
 class ER_OT_AddToScene(bpy.types.Operator):
-    """Give the scene a new drone and drone camera, in place of any it had"""
+    """Give the scene a new drone and drone camera, in place of any it had. The camera is the scene's too if it has none,
+    as after its old drone is deleted"""
     bl_idname = "er.add_to_scene"
     bl_label = "Add Drone to Scene"
 
@@ -217,6 +216,8 @@ class ER_OT_AddToScene(bpy.types.Operator):
         drone = rig.build_drone(scene)
         drone_rig.drone = drone
         drone_rig.camera = rig.build_camera(scene, drone, scene.control_settings.default_clip_start)
+        if scene.camera is None:
+            scene.camera = drone_rig.camera
 
         hud_render.update(scene)
 

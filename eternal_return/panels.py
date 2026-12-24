@@ -1,9 +1,13 @@
 """The side panel (the 3D view's N sidebar, Eternal Tide tab): Add Drone and the Fly toggle, then the HUD and
-Drone subpanels (ui_features.py), Maps (Tile Selected Object, tile_object.py), Controls, Record and Extras."""
+Drone subpanels (ui_features.py), Maps (Tile Selected Object, tile_object.py), Design (the open map's settings,
+design.py), Agents (the live bridge, bridge.py), Controls, Record and Extras."""
 import bpy
 
+from . import bridge
 from . import controls
+from . import design
 from . import flight
+from . import sound
 from . import tile_object
 from . import ui_features
 
@@ -225,7 +229,9 @@ class ER_PT_UI_Extras(SubPanel, bpy.types.Panel):
         layout = self.layout
         flight_options = context.scene.flight_options
         layout.prop(flight_options, "drone_sound", text="Drone Sound")
-        layout.prop(flight_options, "volume", text="Sound Volume", slider=True)
+        volume = layout.row()
+        volume.active = flight_options.drone_sound != sound.NO_SOUND
+        volume.prop(flight_options, "volume", text="Sound Volume", slider=True)
         layout.prop(flight_options, "core_flight", text="Fly by the Core (Experimental)", icon='EXPERIMENTAL')
 
 
@@ -242,5 +248,5 @@ class ER_PT_UI_Maps(SubPanel, bpy.types.Panel):
 
 
 # In registration order, which is also their order on screen
-PANELS = (ER_PT_UI, ui_features.ER_PT_UI_HUD, ui_features.ER_PT_UI_Drone, ER_PT_UI_Maps, ER_PT_UI_Controls,
-          ER_PT_UI_Record, ER_PT_UI_Extras)
+PANELS = (ER_PT_UI, ui_features.ER_PT_UI_HUD, ui_features.ER_PT_UI_Drone, ER_PT_UI_Maps, design.ER_PT_UI_Design,
+          bridge.ER_PT_UI_Agents, ER_PT_UI_Controls, ER_PT_UI_Record, ER_PT_UI_Extras)

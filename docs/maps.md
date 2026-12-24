@@ -10,14 +10,25 @@ are in [AGENTS.md](../AGENTS.md); this is the detail.
   own config). `tools/make_template.py` builds one from scratch: `Blender -b --factory-startup --python
   tools/make_template.py -- <out.blend> [--fog earth|stylized] [--overwrite]`. Its test output goes to
   `~/blender_tests/template/eternal_return.blend`; ask before replacing the real template.
-- The maps' build scripts live beside their maps, outside the repo: `~/blender_tests/<map>/build_*.py`
-  (`build_point_line_plane.py`, `build_surface_map.py`, `build_sphere_map.py`, `build_penrose_map.py`,
-  `build_darb_map.py`, `build_fractal.py`, `build_mandelbrot.py`, ...).
-- Shared helpers in `~/blender_scripts/`: `user_settings.py` (the user's changes kept across rebuilds),
-  `iteration_log.py`, `live_preview.py` and `make_timelapse.py` (watching a build's iterations), and the scripts
-  written for the user to run in their own Blender.
+- The maps' build scripts are in `tools/map_builds/`; the maps they build, their configs and their source meshes stay
+  outside the repo, in `~/blender_tests/<map>/`. Never commit a map, nor a mesh's JSON.
+  - `build_point_line_plane.py` (the Gyre, the Habitat, the Inferno with a biggest level), `build_fractal.py`
+    (Sierpinski and the Cantor cubes; `make_flights.py` writes flight plans for one, `test_levels.py` checks its levels
+    against a full rebuild), `build_mandelbrot.py` (`--exact` for the add-on's own floor; without it the first
+    prototype, `mandelbrot_floor.py`) and `build_maelstrom.py`.
+  - The source meshes: `generate_meshes.py` (Penrose; `rhomb_mesh.py`, `ring_map.py`), `darb_mesh.py` (Darb-i Imam),
+    `plane_mesh.py` (the endless planes) and `layout_shapes.py` (the pretzel and the knot). The first two need scipy,
+    which Blender's Python hasn't: run them with `~/blender_tests/penrose_surface/venv/bin/python`.
+  - `build_surface_map.py`, `build_sphere_map.py`, `build_penrose_map.py` and `build_darb_map.py` are still beside their
+    maps, `~/blender_tests/<map>/`: they come here once each works with the maps' move onto the engine.
+- Beside them, what every build shares: `user_settings.py` (the user's changes kept across rebuilds),
+  `iteration_log.py`, `live_preview.py` and `make_timelapse.py` (watching a build's iterations).
+- `~/blender_scripts/` holds the scripts written for the user to run in their own Blender.
 - The Godot game's maps are exported from these by `tools/export_map.py`, `export_scene.py` and `export_earth.py`
   into the engine repo's `godot/maps/` (git-ignored).
+- Maps made of copies of themselves (trees) are designed with `tools/copies_design.py`: its docstring says how one is
+  laid out (a collection for each kind of piece, an empty for each copy) and what its two modifiers, Limbs and Copies
+  (the preview), do. `tools/make_tree.py` makes a file to start from, a tree of nine branches or another file's.
 
 ## Every map built or edited
 
@@ -37,7 +48,7 @@ are in [AGENTS.md](../AGENTS.md); this is the detail.
 The user opens the maps built for them, changes things (the sky's color, say) and saves. A rebuild from the
 template would lose that.
 
-- `~/blender_scripts/user_settings.py`: each build records `<map>.build.json`, a snapshot read back from the saved
+- `tools/map_builds/user_settings.py`: each build records `<map>.build.json`, a snapshot read back from the saved
   file. The next build dumps the file as it is and diffs it against the snapshot: changed settings (viewport shading
   and sky, overlays, world color, fog, color management, EEVEE, the add-on's parameters, `sun_light`) are carried to
   the new build; map changes (objects added, removed, moved, hidden, given other materials) stop the build, as does a
@@ -46,6 +57,10 @@ template would lose that.
 - A headless save stores a 3D view in Rendered mode as Solid (Material Preview survives). To keep a file's Rendered
   views, edit it in a UI Blender (`Blender --no-window-focus <file> --python <script>`), and end the script with
   `os._exit(0)` after saving: `bpy.ops.wm.quit_blender()` overwrites the user's session-recovery `quit.blend`.
+
+## In the user's open Blender
+
+[bridge.md](bridge.md): each change one named undo step in the file they have open, and the Design panel's sliders.
 
 ## Mass map changes
 
@@ -67,7 +82,7 @@ Terminal (a dry run, then `--save` on no errors, logging to files the agent can 
 ## Watching a build's iterations
 
 The user watches headless map-building as it happens. At the end of every build iteration call
-`iteration_log.snapshot(project, note, views=...)` (`sys.path.insert(0, os.path.expanduser("~/blender_scripts"))`),
+`iteration_log.snapshot(project, note, views=...)` (`tools/map_builds/iteration_log.py`, imported from beside it),
 `note` one line for the user on what changed and why, the same `views` every iteration so the timelapse's frames
 line up.
 
@@ -77,12 +92,12 @@ line up.
   `NNN_build.py` and logs to `log.tsv`, in a temporary scene (the build's settings untouched).
 - For maps whose geometry follows the drone, pass views as functions that place the drone (scale and clip as auto
   scale would) and return the camera; otherwise patches render where the drone was left.
-- Videos: `Blender -b --factory-startup --python ~/blender_scripts/make_timelapse.py -- <project> [view|viewport]
+- Videos: `Blender -b --factory-startup --python tools/map_builds/make_timelapse.py -- <project> [view|viewport]
   [sec/frame]`.
 
 ## Keeping ~/blender_tests lean
 
-It holds only what tests need and one current map per feature that shows the code's functionality, plus build
+It holds only what tests need and one current map per feature that shows the code's functionality, plus test
 scripts, tools, iteration logs, the Earth's data, test profiles and the virtual environments tools depend on.
 
 - Flight frames and debug dumps (`frames.npy`, PNG sequences, `seam_*.npy`, timing dumps, `.pkl` captures) go to the
