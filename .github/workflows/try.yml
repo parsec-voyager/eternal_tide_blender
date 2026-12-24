@@ -5,7 +5,10 @@ on:
     branches: [claude/project-thread-szed8r]
 jobs:
   trial:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix: {mac: [xcode-27, macos-15, macos-14]}
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 50
     continue-on-error: true
     steps:
