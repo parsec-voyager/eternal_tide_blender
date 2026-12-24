@@ -318,6 +318,11 @@ def running(key):
     return key in _running
 
 
+def busy():
+    """Whether any map's job is still waiting or being worked on"""
+    return bool(_pending)
+
+
 def cancel(key):
     """Drop key's job and result, if any: its owner has done the work itself"""
     with _lock:

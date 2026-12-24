@@ -1,0 +1,69 @@
+# The live bridge's check (tools/bridge_check.py) on one of GitHub's own Macs, in a real window: what addon.yml does on
+# Linux with a made-up screen. Not for every push: a Mac takes from seconds to 20 minutes to come, and sometimes none
+# does (the job is then cancelled, "not acquired by Runner": run it again). To start it:
+#   - on a pull request, the label `mac` (taken off and put on again for another run)
+#   - by hand: gh workflow run mac.yml --ref <branch>
+# It says nothing of speed or looks: its graphics chip is shared with others.
+name: mac
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name || 'mac' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: zsh -e {0}
+
+jobs:
+  mac:
+    name: the live bridge on a Mac
+    if: github.event_name != 'pull_request' || github.event.label.name == 'mac'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      BLENDER_VERSION: 5.2.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Blender (kept between runs)
+        id: blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender.dmg
+          key: blender-${{ env.BLENDER_VERSION }}-macos-arm64
+
+      - name: Download Blender
+        if: steps.blender.outputs.cache-hit != 'true'
+        run: |
+          # The mirrors first (download.blender.org turns automated clients away), and all again if the network drops out
+          for try in 1 2 3 4; do
+            for mirror in https://mirrors.ocf.berkeley.edu/blender https://ftp.nluug.nl/pub/graphics/blender https://download.blender.org; do
+              curl -fsSL --speed-limit 100000 --speed-time 30 -o ~/blender.dmg \
+                "$mirror/release/Blender5.2/blender-$BLENDER_VERSION-macos-arm64.dmg" && break 2
+            done
+            sleep 30
+          done
+          hdiutil verify -quiet ~/blender.dmg
+
+      - name: Install Blender
+        run: |
+          hdiutil attach -nobrowse -quiet -mountpoint $RUNNER_TEMP/blender ~/blender.dmg
+          sudo ditto $RUNNER_TEMP/blender/Blender.app /Applications/Blender.app
+          /Applications/Blender.app/Contents/MacOS/Blender --version | head -1
+
+      - name: The live bridge, in a window
+        run: |
+          tools/fetch_wheels.sh
+          tools/install_test.sh $RUNNER_TEMP/profile
+          python3 tools/bridge_check.py $RUNNER_TEMP/profile $RUNNER_TEMP/bridge \
+            || { tail -n 40 $RUNNER_TEMP/bridge/blender.log; exit 1 }
