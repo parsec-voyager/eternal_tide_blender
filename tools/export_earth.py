@@ -23,6 +23,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import export_common  # noqa: E402
 
 
+def ecef(lat, lon, height):
+    """A latitude, longitude (radians) and height over WGS84's ellipsoid (meters) as Earth-centered meters"""
+    flattening = 1.0 / 298.257223563
+    e2 = flattening * (2.0 - flattening)
+    n = 6378137.0 / math.sqrt(1.0 - e2 * math.sin(lat) ** 2)
+    out = (n + height) * math.cos(lat)
+    return [out * math.cos(lon), out * math.sin(lon), (n * (1.0 - e2) + height) * math.sin(lat)]
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     look = None
@@ -61,7 +70,7 @@ def main():
         above = math.sin(math.radians(30.0)) * north + math.cos(math.radians(30.0)) * up
         rotation = mathutils.Matrix((east, above, -view)).transposed()
         rig["camera_rotation"] = list(rotation.to_quaternion())
-    start = [float(x) for x in tiles3d.ecef(lat, lon, height)]
+    start = ecef(lat, lon, height)
     rig["drone_scale"] = float(rig["drone_scale"]) * meters
     settings = export_common.scene_settings()
     # The host's units are meters

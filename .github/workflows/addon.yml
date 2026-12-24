@@ -3,8 +3,9 @@
 # platform, then installed into a profile of its own, registered, turned off and on (tools/ci_register.py), the design
 # of maps made of copies of themselves checked (tools/copies_check.py), and flown:
 # tools/selection_check.py (Select Nearest, auto scale's Max Distance) on a scene it builds from Blender's startup
-# scene and the add-on's Add Drone. Most of the repo's checks (tools/checks, tools/keeping_up.sh) need recorded maps and
-# flights kept on the author's machine; they're not here.
+# scene and the add-on's Add Drone, and tools/checks/new_map_floor.py (Tile Selected Object's floor in place). Most of
+# the repo's checks (tools/checks, tools/keeping_up.sh) need recorded maps and flights kept on the author's machine;
+# they're not here.
 name: add-on
 
 on:
@@ -72,3 +73,8 @@ jobs:
 
       - name: Flown (Select Nearest, Max Distance)
         run: python3 tools/selection_check.py "$RUNNER_TEMP/profile" "$RUNNER_TEMP/selection" --from-scratch
+
+      - name: A new map's floor where the map is
+        run: |
+          export BLENDER_USER_RESOURCES="$RUNNER_TEMP/profile"
+          "$BLENDER" -b --python-exit-code 1 --python tools/checks/new_map_floor.py

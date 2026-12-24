@@ -1,6 +1,7 @@
 """The add-on, installed and enabled (CI: .github/workflows/addon.yml), registered as it should be, then off and on again
 without an error: its operators (er.fly among them) and the scene's settings groups there when it's on and gone when
-it's off. Run in Blender with --python-exit-code 1:
+it's off. And a new scene's Drone Sound is none, each sound under the number scenes have it saved by. Run in Blender
+with --python-exit-code 1:
 
     Blender -b --python-exit-code 1 --python tools/ci_register.py
 
@@ -11,6 +12,10 @@ import bpy
 
 GROUPS = ("drone_rig", "control_settings", "control_axes", "stick_rates", "flight_options", "drone_physics", "drone_hud")
 OPERATORS = ("fly", "add_to_scene")
+# Drone Sound's sounds as scenes save them (sound.py's SLOTS): a new one goes at the end. The fourth's first name is a
+# file of the pilot's own, if it's there
+SOUNDS = (("propellers.wav",), ("spaceship.wav",), ("ufo_8bit.wav",), ("oggggm-power_176-93513.mp3", "breakbeat.wav"),
+          ("alien.wav",))
 
 
 def check(on):
@@ -20,10 +25,20 @@ def check(on):
         assert (name in dir(bpy.ops.er)) == on, f"er.{name} {'missing' if on else 'left behind'}"
 
 
+def check_sounds():
+    """Every sound off until the pilot picks one, and a saved choice still the sound it was"""
+    options = bpy.context.scene.flight_options
+    assert options.drone_sound == "NONE", f"a new scene's Drone Sound is {options.drone_sound}"
+    numbers = {item.value: item.identifier for item in options.bl_rna.properties["drone_sound"].enum_items}
+    for number, files in enumerate(SOUNDS):
+        assert numbers.get(number) in files, f"Drone Sound {number} is {numbers.get(number)}, not {files[-1]}"
+
+
 names = [name for name in bpy.context.preferences.addons.keys() if name.endswith("eternal_return")]
 assert names, f"the add-on isn't enabled: {list(bpy.context.preferences.addons.keys())}"
 name = names[0]
 check(True)
+check_sounds()
 addon_utils.disable(name, default_set=True)
 check(False)
 addon_utils.enable(name, default_set=True)

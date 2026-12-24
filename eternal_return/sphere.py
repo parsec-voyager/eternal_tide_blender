@@ -1,7 +1,11 @@
 """Endless sphere maps: a planet tiled by a cube's lattices, each face splitting 2 x 2 at every level, that the drone can
 dive into anywhere forever and climb back out of to see the whole globe (prototyped in ~/blender_tests/sphere).
 
-The lattice is drawn on the sphere through Rančić's conformal cube chart (sphere_chart.py), so its lines run straight
+The math is the core's (Rust: the engine crate's sphere_*.rs): the world and its moves (SphereWorld), what a frame draws
+(SpherePlan) and the shader's numbers (sphere_defines()). Here are the shader's source, whose comments name the engine's
+functions they mirror (sphere_chart.fold_offsets() is sphere_chart.rs's), the drawing, and what the flight asks.
+
+The lattice is drawn on the sphere through Rančić's conformal cube chart (sphere_chart.rs), so its lines run straight
 across the cube's edges and pinch at its 8 corners, where three faces' right angles open to 120 degrees. A second
 layout, the conformal icosahedron, is sphere_ico.py: the same machinery with its own chart and fold (a map's state says
 which). What's drawn on a layout's lattice is its motif (the "motif" setting), every level over the coarser ones:
@@ -10,8 +14,8 @@ which). What's drawn on a layout's lattice is its motif (the "motif" setting), e
   coming in on top of the coarser ones' as they grow to a few pixels.
 - "stars": on the cube, the endless floors' 8-point star outlines, moved half a cell so they sit on the lattice's
   corners: at a cube corner three quarters of every level's star make a 6-point star, nested at every scale, and a
-  16-point sun around it makes a 12-point one (CubeStars). On the icosahedron, 12-point rosettes that close up into
-  10-point suns at its corners (sphere_ico.IcoStars).
+  16-point sun around it makes a 12-point one. On the icosahedron, 12-point rosettes that close up into 10-point suns
+  at its corners (sphere_ico.py).
 Under the motif can be a planet (the "planet" setting, planet.py): a whole planet's image, Earth's from NASA's Blue
 Marble, on the sphere where it has detail, the motif's levels starting only where the image runs out of it, so from
 far away it's the planet and diving into it gives way to the motif.
@@ -26,24 +30,25 @@ holds the drone off it: flown into it, it glides along it. Dives stop where tile
 (tiles3d.DEEPEST_UNIT).
 
 The world is kept in two parts, like an endless map's (endless.py): N = 2^n units from the cube's center to a face, and
-the anchor A, a whole point of the cube's surface, both exact Python integers that grow without limit; and everything
+the anchor A, a whole point of the cube's surface, both exact whole numbers that grow without limit; and everything
 else in map units around A's point on the sphere, the map's origin, in floats that stay within the view. The sphere's
 radius is R = rho N (rho, map units per unit, a setting), its center at -R n(A) in map coordinates, which are the
 cube's axes: the map's object never turns, flying around the globe or not.
-- A dive loop by 2^k doubles N and A k times (dive()): a pure change of units, about the map's origin, so the view
-  doesn't change at all, at any scale, the whole globe in view or not. Loops are by powers of 2 only (loop_factor()).
-- A climb loop first moves the anchor to the nearest point of the 2^k times coarser lattice, then halves (climb()). At
-  N = 1, the globe, there's nothing coarser: climb loops stop there (can_climb()).
-- The anchor follows the point below the drone (recenter()), so the drone stays near the map's origin.
-R is never formed: every difference from A is worked out without cancellation (sphere_chart.py and surface_offset()),
-so it's as exact a thousand loops deep as at the globe.
+- A dive loop by 2^k doubles N and A k times (SphereWorld.dive()): a pure change of units, about the map's origin, so
+  the view doesn't change at all, at any scale, the whole globe in view or not. Loops are by powers of 2 only
+  (loop_factor()).
+- A climb loop first moves the anchor to the nearest point of the 2^k times coarser lattice, then halves (its climb()).
+  At N = 1, the globe, there's nothing coarser: climb loops stop there (loop_factor()).
+- The anchor follows the point below the drone (its recenter()), so the drone stays near the map's origin.
+R is never formed: every difference from A is worked out without cancellation (sphere_chart.rs, and sphere_world.rs's
+surface_offset()), so it's as exact a thousand loops deep as at the globe.
 
 Drawing (draw handlers, so in Solid and Rendered mode alike): each pixel's ray meets the sphere (ray_hit()), its point
 is measured from the anchor scaled by N (surface_offset()), folded into the chart's domain and turned into an offset
 from the folded anchor in units (sphere_chart.Reference.inverse_difference()), all in float32 on the GPU. The levels to
-draw, and each level's cell position of the folded anchor, exactly, come from here (Plan): the finest from the pixel
-footprint under the drone, the coarsest from the first level whose piece covers the whole view (uniform()), every level
-in between per pixel. Then a little sunlight, so the globe reads as round, and the fog.
+draw, and each level's cell position of the folded anchor, exactly, come from the core's plan (SpherePlan): the finest
+from the pixel footprint under the drone, the coarsest from the first level whose piece covers the whole view, every
+level in between per pixel. Then a little sunlight, so the globe reads as round, and the fog.
 
 The map's object (an empty, at the map's origin) holds:
 - "sphere": its settings (see DEFAULTS), written by the map's build script
@@ -53,10 +58,8 @@ The map's object (an empty, at the map's origin) holds:
   anchor's point lifted R lift along its normal, so the sphere's center is at -R (1 + lift) n(A)
 """
 
-import itertools
 import math
 import time
-from fractions import Fraction
 
 import numpy as np
 
@@ -65,21 +68,21 @@ try:
     from . import background
     from . import loops
     from . import planet as planets
-    from . import sphere_chart as chart
     from . import sphere_ico
     from . import space
     from . import sphere_sierpinski
     from . import tiles3d
+    from . import tiling
 except ImportError:          # tests import it by itself
     import auto_resolution
     import background
     import loops
     import planet as planets
-    import sphere_chart as chart
     import sphere_ico
     import space
     import sphere_sierpinski
     import tiles3d
+    import tiling
 
 PROPERTY = "sphere"
 STATE = "sphere_state"
@@ -98,10 +101,10 @@ LIFT = "sphere_lift"
 # - planet_handoff: the coarsest motif level drawn over the planet has cells this many of its finest texels across
 # - planet_level_bias: levels coarser than a texel a pixel the planet is drawn at (fewer tiles to load, a little softer)
 # - tiles: 3D tiles over the sphere (tiles3d.py): "google" for Google's Photorealistic 3D Tiles, a tileset's URL or
-#   path ("//" for the .blend's folder), or "" for none
+#   path ("//" for the .blend's folder; its shapes not Draco-compressed, its photos JPEG), or "" for none
 # - tiles_error: the screen-space error, in pixels, a tile may have before its finer children are drawn instead
-# - tiles_motion: whether detail that the view's motion smears is left unloaded until it slows (tiles3d.MOTION_SHARP):
-#   off, every tile in view is loaded to tiles_error however fast it crosses the screen
+# - tiles_motion: whether detail that the view's motion smears is left unloaded until it slows (the core's
+#   MOTION_SHARP): off, every tile in view is loaded to tiles_error however fast it crosses the screen
 # - tiles_floor: how far over the tiles' ground the drone is held, as a share of how far the drone camera's lens clip
 #   reaches (clip_reach(), floor_of()): flown into it, it glides along it, and the clip never cuts into the ground. 0 for
 #   none: the drone stops at the ground instead, like at any surface (crossing())
@@ -116,729 +119,28 @@ DEFAULTS = {"rho": 1.0, "resolution": 1.0, "auto_resolution": True, "show_info":
             "tiles": "", "tiles_error": tiles3d.ERROR, "tiles_motion": True, "tiles_floor": 1.1, "tiles_base": -430.0,
             "tiles_valley": 2.0}
 
-# The motif, in cell units of the cells centered on the lattice's corners (fx, fy from a cell's corner, which is the
-# middle of four of the lattice's cells), every line at a dyadic fraction with a few bits: the GPU puts a line exactly
-# where a cell's position minus the line's is computed exactly in float32, which Sterbenz's lemma gives it when both have
-# few bits, at any level, however big (see Plan.level_data()). The prototype's 0.36, 0.025, 0.01 and 0.04, within 2%.
-STAR = 23 / 64                  # the 8-point star's diamond: |u| + |w| = STAR (u, w from the cell's middle)
-S_HALF = 65 / 256               # its square's half-size, STAR / sqrt 2 to 0.1%
-RING = 13 / 512                 # its outline's width
-RING_DIAGONAL = 37 / 2048       # the diamond's outline half-width in fx + fy: RING / 2 * sqrt 2 to 0.2%
-LINE = 5 / 512                  # the gold lines' half-width
-GAP = 5 / 128                   # where they stop short of a cell's corner (the lattice's cell middles)
-# The cube corners' suns: 16 points, between this level's star and the next level's sun (half the size)
-SUN_POINTS, SUN_OUTER, SUN_INNER = 16, 0.485, 0.39
-# Levels whose cells are this many times the view's extent are tested for being one color throughout (exactly, so any
-# number above 8 is right; every level below it is drawn per pixel)
-COARSE = 16.0
-# The finest level drawn: its star outline at least this many pixels wide where the floor is finest
-FINEST_PIXELS = 0.3
-MAX_LEVELS = 48
-# Levels up to 2^FINE_LEVELS times the finest drawn are drawn with the pixel's place in its cell in plain float32, good
-# to 6e-8 cells, far below a footprint at the finest's scale: only coarser levels need every line placed exactly
-FINE_LEVELS = 16
 
+# The motifs (the "motif" setting) the core plans a floor's levels for, each on either layout
+MOTIFS = (sphere_sierpinski.MOTIF, "stars")
 
-def hsv(h, s, v):
-    """sRGB 0..255"""
-    import colorsys
-    return tuple(c * 255.0 for c in colorsys.hsv_to_rgb(h % 1.0, s, v))
 
+def motif_of(obj):
+    """obj's motif (its "motif" setting, or DEFAULTS' if there's none by that name)"""
+    name = setting(obj, "motif")
+    return name if name in MOTIFS else DEFAULTS["motif"]
 
-SQUARE = [hsv(0.63 + 0.25 * p, 0.9, 1.0) for p in range(4)]
-TIP = [hsv(0.55 + 0.25 * p, 0.9, 0.75) for p in range(4)]
-GOLD = hsv(0.13, 0.8, 1.0)
-SUN = hsv(0.12, 0.42, 1.0)
-FLOOR = hsv(0.72, 0.6, 0.08)
 
-
-def float32(x):
-    return float(np.float32(x))
-
-
-def words(value):
-    """An exact value (Fraction) as three float32s whose sum is it to about 2^-72 of 1"""
-    out = []
-    rest = Fraction(value)
-    for _ in range(3):
-        w = float32(float(rest))
-        out.append(w)
-        rest -= Fraction(w)
-    return out
-
-
-# ----- the world -----
-
-class World:
-    """N = 2^n, the anchor A (three ints, a point of the cube's surface, |A|_max = N) and rho (see the module's
-    docstring). The anchor folded into the chart's domain is A_f = G @ A (G a signed permutation): (N, a, b). The
-    icosahedron's (sphere_ico.IcoWorld) has the same interface."""
-
-    layout = "cube"
-    level_shift = 1                  # a level's cells are 2N / 2^level units
-    chart_sign = -1                  # the chart's dz~ runs against the in-face axes (from the face's corner)
-    unit_angle = math.pi / 4         # radians N units span on the sphere at a face's middle (a face: 2N, 90 degrees)
-    walls = chart.WALLS
-    fold_steps = chart.FOLD_STEPS
-
-    def __init__(self, n, A, rho):
-        self.n, self.A, self.rho = int(n), [int(c) for c in A], float(rho)
-        assert self.n >= 0 and max(abs(c) for c in self.A) == self.N, (self.n, self.A)
-        self.A_f, self.G = chart.fold_point(self.A)
-        self._references = {}
-        # Exact per-level values of each motif, which depend on N and the anchor only (level_data(), uniform())
-        self._levels = {}
-        self._uniform = {}
-
-    @property
-    def N(self):
-        return 1 << self.n
-
-    @property
-    def kappa(self):
-        """1 / R in map units, 0 once it's below any float"""
-        return math.ldexp(1.0 / self.rho, -self.n) if self.n < 1070 else 0.0
-
-    def charts(self, view_units=1.0, corner_view_units=None):
-        """The chart's references at the folded anchor and the domain's corner (sphere_chart.Charts), scaled for a view
-        of view_units (cached by the powers of 2 of the sizes)"""
-        key = (math.floor(math.log2(max(view_units, 1e-300))),
-               math.floor(math.log2(max(corner_view_units or view_units, 1e-300))))
-        charts = self._references.get(key)
-        if charts is None:
-            if len(self._references) > 8:
-                self._references.clear()
-            charts = self._references[key] = chart.Charts(self.n, self.A_f[1], self.A_f[2], 2.0 ** key[0],
-                                                           2.0 ** key[1])
-        return charts
-
-    def normal(self):
-        """n(A), cube axes"""
-        return self.G.T.astype(float) @ self.charts().anchor.n0
-
-    def text(self):
-        return " ".join([str(self.n)] + [format(c, "x") for c in self.A])
-
-    @staticmethod
-    def from_text(text, rho):
-        """The world a sphere_state holds: the cube's, or the icosahedron's (its text starts with its layout)"""
-        if text.startswith(sphere_ico.LAYOUT):
-            return sphere_ico.IcoWorld.from_text(text, rho)
-        n, *A = text.split()
-        return World(int(n), [int(c, 16) for c in A], rho)
-
-    def cell(self, level):
-        return Fraction(2 * self.N, 1 << level)
-
-    def to_corner(self):
-        """From the folded anchor to the domain's corner (the cube's corner, where the corner's reference is), in units
-        along a + i b"""
-        return complex(float(self.N - self.A_f[1]), float(self.N - self.A_f[2]))
-
-    def dived_anchor(self, k):
-        """The anchor after a dive loop by 2^k"""
-        return [c << k for c in self.A]
-
-    @staticmethod
-    def climbed_anchor(A, k):
-        """An anchor A on the 2^k times coarser lattice after a climb loop by 2^k"""
-        return [c >> k for c in A]
-
-    def nearest_vertex(self, p, step=1):
-        return nearest_vertex(self, p, step)
-
-
-# ----- the sphere's geometry, in map coordinates (cube axes, map units, the anchor's point at the origin) -----
-
-def surface_offset(world, p, normal=None):
-    """N (n(p) - n(A)) for map points p (..., 3): n(p) the direction of p from the sphere's center, so for a point on
-    the sphere, its offset from the anchor, in units of 1 / N (map units / rho for small ones). Without cancellation
-    however big R is: with q = kappa p, n(p) = (q + n_A) / L, L = |q + n_A|, and 1 - L = -(2 q.n_A + |q|^2) / (1 + L)"""
-    p = np.asarray(p, dtype=float)
-    nA = world.normal() if normal is None else normal
-    k = world.kappa
-    pn = p @ nA
-    L = np.sqrt(np.maximum(0.0, 1.0 + k * (2.0 * pn + k * np.sum(p * p, axis=-1))))
-    lift = (2.0 * pn + k * np.sum(p * p, axis=-1)) / (1.0 + L)
-    return (p - lift[..., None] * nA) / (world.rho * L[..., None])
-
-
-def height(world, p, normal=None):
-    """How far map points p are above the sphere (negative inside), without cancellation: |p + R n_A| - R =
-    (2 p.n_A + kappa |p|^2) / (1 + L)"""
-    p = np.asarray(p, dtype=float)
-    nA = world.normal() if normal is None else normal
-    k = world.kappa
-    pn = p @ nA
-    s = 2.0 * pn + k * np.sum(p * p, axis=-1)
-    return s / (1.0 + np.sqrt(np.maximum(0.0, 1.0 + k * s)))
-
-
-def down(world, p, normal=None):
-    """The unit direction from map point p toward the sphere's center"""
-    p = np.asarray(p, dtype=float)
-    nA = world.normal() if normal is None else normal
-    v = world.kappa * p + nA
-    return -v / np.linalg.norm(v, axis=-1, keepdims=True)
-
-
-def ray_hit(world, c, r, normal=None):
-    """The nearest t > 0 where the rays c + t r (map coordinates) meet the sphere, or inf. The quadratic scaled by kappa,
-    which can be 0: kappa |r|^2 t^2 + 2 (kappa r.c + r.n_A) t + (kappa |c|^2 + 2 c.n_A) = 0, the nearer root as
-    q / (-b + sqrt(b^2 - a q)), which doesn't cancel."""
-    r = np.asarray(r, dtype=float)
-    c = np.asarray(c, dtype=float)
-    nA = world.normal() if normal is None else normal
-    k = world.kappa
-    a = k * np.sum(r * r, axis=-1)
-    b = k * (r @ c) + r @ nA
-    q = k * float(c @ c) + 2.0 * float(c @ nA)
-    disc = b * b - a * q
-    hit = (disc >= 0.0) & (b < 0.0) & (q > 0.0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        t = np.where(hit, q / (-b + np.sqrt(np.maximum(disc, 0.0))), np.inf)
-    return np.where(t > 0.0, t, np.inf)
-
-
-# A view's size in units is guessed from its points' m (N times their directions' offsets), which is about right where
-# the chart's stretch is about 1. Near the domain's corner, though, a point's offset in units grows past its m by a
-# power of N (the cube's by N^(1/4), the icosahedron's by N^(1/6)), so there the guess is too small by up to that much,
-# and deep enough (past 2^1000) the chart scaled for it overflows. Then the guess grows GUESS_GROWTH times, up to
-# GUESS_TRIES times, until the offsets come out finite. A view found more than GUESS_SLACK times past the charts' scale
-# has them refit to it: the inverse copes with a view up to 2^200 past its scale, but the chart's forward direction
-# (z^4, a move's offset) overflows past 2^256, and in the shallows a corner's guess is short by up to 2^(n / 4).
-GUESS_GROWTH = 2.0 ** 64
-GUESS_TRIES = 48
-GUESS_SLACK = 2.0 ** 64
-
-
-def inverse_from_guess(world, m, guess, jacobian=False, estimate=False):
-    """Map offsets m (..., 3: N times, the map's cube axes) folded into the domain and taken back to D through the
-    charts scaled for a view of guess units, grown until every D is finite: the charts, the folded offsets and their
-    reflections, and charts.inverse()'s D (, J) and corner mask"""
-    G = world.G.astype(float)
-    m = np.asarray(m)
-
-    def attempt(view_units, corner_view_units=None):
-        charts = world.charts(view_units, corner_view_units)
-        mf, R = chart.fold_offsets(m @ G.T, charts.anchor.wall_distances(), world.fold_steps, world.walls)
-        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            out = charts.inverse(mf, jacobian=jacobian, estimate=estimate)
-        return charts, mf, R, out
-
-    for _ in range(GUESS_TRIES):
-        charts, mf, R, out = attempt(guess)
-        if np.all(np.isfinite(out[0])):
-            break
-        guess *= GUESS_GROWTH
-    D, corner = out[0], out[-1]
-    if np.all(np.isfinite(D)):
-        # The view found, the anchor's and the corner's, as Plan measures them
-        from_anchor = np.where(corner, D + world.to_corner(), D) if corner.any() else D
-        extent = max(1e-300, float(np.max(np.abs(from_anchor))))
-        corner_extent = float(np.max(np.abs(D[corner]))) if corner.any() else None
-        if max(extent, corner_extent or 0.0) > guess * GUESS_SLACK:
-            charts, mf, R, out = attempt(extent, corner_extent)
-    return charts, mf, R, out
-
-
-# ----- moving the anchor -----
-
-def fold_matrix_exact(R):
-    """A fold's reflection matrix (floats from sphere_chart.fold_offsets()) as the exact signed permutation it is"""
-    return np.rint(R).astype(np.int64)
-
-
-def nearest_vertex(world, p, step=1):
-    """The lattice point (a multiple of step in every coordinate) nearest the point of the sphere below map point p, and
-    its offset from the anchor's point (map units, cube axes), exactly: the point below p folded into the domain, its
-    offset there rounded to the lattice, and back through the same fold, an isometry, so the offset is the folded one's
-    difference from the point below p, unfolded (no cancellation)."""
-    nA = world.normal()
-    m = surface_offset(world, p, nA)
-    charts, mf, R, (D, corner) = inverse_from_guess(world, m, max(1.0, float(np.linalg.norm(m)) * 4.0))
-    ref = charts.anchor
-    D = complex(D)
-    N, a, b = world.N, world.A_f[1], world.A_f[2]
-    base_a, base_b = (N, N) if corner else (a, b)
-    Pa = step * round((Fraction(base_a) + Fraction(D.real)) / step)
-    Pb = step * round((Fraction(base_b) + Fraction(D.imag)) / step)
-    # In the domain: N >= Pa >= Pb >= 0 (a lattice point on a wall is on both sides)
-    Pa = max(0, min(N, Pa))
-    Pb = max(0, min(Pa, Pb))
-    m_new_f = ref.forward_scaled(ref.dz_of(Pa - a, Pb - b))
-    unfold = (fold_matrix_exact(R) @ world.G).T
-    A_new = [int(v) for v in unfold @ np.array([N, Pa, Pb], dtype=object)]
-    offset = m + unfold.astype(float) @ (m_new_f - mf)
-    return A_new, world.rho * offset
-
-
-def recenter(world, p, reach=1.0):
-    """If the lattice point nearest the point below map point p isn't the anchor and p is more than reach units from the
-    anchor's point (along the surface, roughly), move the anchor there. Returns the move of the map's origin (map units:
-    the drone moves by minus it), or None."""
-    m = surface_offset(world, p)
-    if float(np.linalg.norm(m)) < reach:
-        return None
-    A_new, offset = world.nearest_vertex(p)
-    if A_new == world.A:
-        return None
-    world.__init__(world.n, A_new, world.rho)
-    return offset
-
-
-def dive(world, k):
-    """A dive loop by 2^k: the unit halves k times; everything in map units doubles, the sphere's radius too"""
-    world.__init__(world.n + k, world.dived_anchor(k), world.rho)
-
-
-def can_climb(world, k):
-    return world.n >= k
-
-
-def climb(world, k, p):
-    """A climb loop by 2^k: first the anchor moves to the nearest point of the 2^k times coarser lattice below map point
-    p, then the unit doubles k times. Returns the move of the map's origin before the loop (map units, at the old
-    scale: the drone moves by minus it first), or None."""
-    assert can_climb(world, k)
-    step = 1 << k
-    A_new, offset = world.nearest_vertex(p, step)
-    world.__init__(world.n - k, world.climbed_anchor(A_new, k), world.rho)
-    return offset
-
-
-# ----- points of the cube placed on the sphere, exactly: the forward direction, for what's built on it (parts.py) -----
-
-def wall_float(value):
-    """A distance from a wall in units (an int of any size) as a float, inf past a float's range"""
-    try:
-        return float(value)
-    except OverflowError:
-        return math.inf
-
-
-def surface_offsets(world, deltas, view_units):
-    """N (n(A + d) - n(A)) (cube axes, (..., 3)) for points A + d of the cube's surface, d (..., 3) their offsets from
-    the anchor in units along the cube's axes, as floats (exact for the lattice's points near the anchor: they're
-    dyadic, with few bits), within about view_units of it. The forward direction of what the GPU does per pixel, with no
-    cancellation at any depth:
-    - each point, in the anchor's folded frame, is folded into the chart's domain by reflecting it across the domain's
-      walls (exactly: on the cube, a reflection is a sign change or a swap of coordinates), noting which walls in turn
-    - its offset from the folded anchor there goes through the chart (sphere_chart.Charts: from the anchor, or from the
-      cube's corner if it's nearer that)
-    - and back through the same reflections on the sphere: a reflection σ of the point's offset m from the anchor is
-      σ m - 2 s ν, s the anchor's distance from the wall and ν its normal (as sphere_chart.fold_offsets() folds), so a
-      chain of them is S m + c, c summed from the walls' distances (wall_distances()), never from N n(A) itself"""
-    d = np.array(deltas, dtype=float).reshape(-1, 3) @ world.G.T.astype(float)
-    N, a, b = world.N, world.A_f[1], world.A_f[2]
-    charts = world.charts(view_units)
-    s = charts.anchor.wall_distances()
-    # The folded anchor's distances from the domain's walls, on the cube: z = 0, y = z, x = y (sphere_chart.WALLS). A
-    # wall too far from the view for anything in it to cross (FAR_WALL views: as the GPU folds) is infinitely far, so
-    # the folds never take it, and never add its stand-in distance on the way back
-    w0, w1, w2 = (math.inf if s[k] == chart.FAR_WALL_DISTANCE else wall_float(v)
-                  for k, v in enumerate((b, a - b, N - a)))
-    codes = np.zeros(len(d), dtype=np.int64)
-    for _ in range(chart.FOLD_STEPS):
-        # How far each point is inside each wall (negative: past it), and the wall it's furthest past: a point on a
-        # wall (a cube edge is on two walls' planes) can be rounded a fraction of a float's step past it, and reflected
-        # it rounds back to itself, so taking the walls in order it would never get to the ones it's really past (any
-        # wall it's past is a step of its fold, so the order changes nothing else)
-        inside = np.stack([d[:, 2] + w0, d[:, 1] - d[:, 2] + w1, d[:, 0] - d[:, 1] + w2], axis=1)
-        wall = np.argmin(inside, axis=1)
-        x, y, z = d[:, 0], d[:, 1], d[:, 2]
-        folded = d.copy()
-        on = wall == 0
-        folded[on, 2] = -2.0 * w0 - z[on]
-        on = wall == 1
-        folded[on, 1], folded[on, 2] = z[on] - w1, y[on] + w1
-        on = wall == 2
-        folded[on, 0], folded[on, 1] = y[on] - w2, x[on] + w2
-        # A point its reflection doesn't move is on its walls, to rounding: folded
-        has = (inside[np.arange(len(d)), wall] < 0.0) & np.any(folded != d, axis=1)
-        if not has.any():
-            break
-        d = np.where(has[:, None], folded, d)
-        codes = np.where(has, codes * 4 + wall + 1, codes)
-    # Folded, every point is on the face +x: its offset in the domain, along a + i b
-    D = d[:, 1] + 1j * d[:, 2]
-    to_corner = complex(wall_float(N - a), wall_float(N - b))
-    with np.errstate(invalid="ignore", over="ignore"):
-        corner = np.abs(D - to_corner) < 0.5 * np.abs(D)
-    m = np.zeros((len(d), 3))
-    if (~corner).any():
-        m[~corner] = charts.anchor.forward_difference(D[~corner])
-    if corner.any():
-        m[corner] = charts.m_corner + charts.corner.forward_difference(D[corner] - to_corner)
-    # Back through each point's reflections, first ones last: m' = σ_1 ... σ_k m + sum_j σ_1 ... σ_(j-1) (-2 s_j ν_j)
-    for code in np.unique(codes[codes > 0]):
-        walls = []
-        c = int(code)
-        while c:
-            walls.insert(0, c % 4 - 1)
-            c //= 4
-        S, shift = np.eye(3), np.zeros(3)
-        for wall in walls:
-            nu = chart.WALLS[wall]
-            shift += S @ (-2.0 * s[wall] * nu)
-            S = S @ (np.eye(3) - 2.0 * np.outer(nu, nu))
-        on = codes == code
-        m[on] = m[on] @ S.T + shift
-    return (m @ world.G.astype(float)).reshape(np.shape(deltas))
-
-
-def placed(world, deltas, view_units, lift=0.0):
-    """Points A + d of the cube's surface (see surface_offsets()) on the sphere, in map coordinates from the map's
-    origin (R lift over the anchor's point), and the sphere's unit normals there: (points, normals)"""
-    m = surface_offsets(world, deltas, view_units)
-    nA = world.normal()
-    normals = nA + np.ldexp(m, -world.n) if world.n < 1070 else np.broadcast_to(nA, m.shape).copy()
-    normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
-    points = world.rho * m
-    if lift:
-        points = points - math.ldexp(lift * world.rho, world.n) * nA
-    return points, normals
-
-
-class Below:
-    """The point of the sphere below map point p (from the anchor's point), folded into the chart's domain: where it is
-    there, from the folded anchor or the corner (exact base, float offset), and the fold's way back. lattice_point()
-    rounds it to any level's lattice: one inverse of the chart for all of them (nearest_vertex()'s, split in two)."""
-
-    def __init__(self, world, p):
-        m = surface_offset(world, p, world.normal())
-        _charts, _mf, R, (D, corner) = inverse_from_guess(world, m, max(1.0, float(np.linalg.norm(m)) * 4.0))
-        self.D = complex(D)
-        self.N, a, b = world.N, world.A_f[1], world.A_f[2]
-        self.base = (self.N, self.N) if corner else (a, b)
-        self.unfold = (fold_matrix_exact(R) @ world.G).T
-
-    def lattice_point(self, step):
-        """The point of the lattice of step units (a power of 2: an int, or a Fraction under 1) nearest it, exactly,
-        as three Fractions on the cube"""
-        step = Fraction(step)
-        Pa = step * round((Fraction(self.base[0]) + Fraction(self.D.real)) / step)
-        Pb = step * round((Fraction(self.base[1]) + Fraction(self.D.imag)) / step)
-        # In the domain: N >= Pa >= Pb >= 0 (a lattice point on a wall is on both sides)
-        Pa = max(Fraction(0), min(Fraction(self.N), Pa))
-        Pb = max(Fraction(0), min(Pa, Pb))
-        return [int(row[0]) * self.N + int(row[1]) * Pa + int(row[2]) * Pb for row in self.unfold]
-
-
-# ----- the motifs: what each level draws, and its cells at the anchor -----
-
-def level_data(world, motif, level):
-    """motif.level_data_exact(), kept by the world"""
-    key = (motif.name, level)
-    data = world._levels.get(key)
-    if data is None:
-        data = world._levels[key] = motif.level_data_exact(world, level)
-    return data
-
-
-def uniform(world, motif, level, extent, cuts_offset=0):
-    """motif.uniform_exact() for the view's extent rounded up to a power of 2 (bigger is safe: a level one color over a
-    bigger square is one color over a smaller one), kept by the world. cuts_offset: cut-outs not counted, the ones
-    above a planet's handoff (Plan), which only a motif that counts them (cuts()) is asked about."""
-    bucket = math.ceil(math.log2(max(extent, 1e-300)))
-    key = (motif.name, level, bucket, cuts_offset)
-    if key not in world._uniform:
-        if len(world._uniform) > 512:
-            world._uniform.clear()
-        if cuts_offset:
-            world._uniform[key] = motif.uniform_exact(world, level, 2.0 ** bucket, cuts_offset=cuts_offset)
-        else:
-            world._uniform[key] = motif.uniform_exact(world, level, 2.0 ** bucket)
-    return world._uniform[key]
-
-
-def level_cell(world, level):
-    """The folded anchor's cell at a level, exactly: per in-face axis (a, b) the cell index k0 and its place r in the
-    cell, 0 <= r < 1, in the cells centered on the lattice's corners (shifted half a cell), C = 2N / 2^level units"""
-    N, a, b = world.N, world.A_f[1], world.A_f[2]
-    C = Fraction(2 * N, 1 << level)
-    out = []
-    for coord in (a, b):
-        q = (coord + N + C / 2) / C
-        k0 = math.floor(q)
-        out.append((k0, q - k0))
-    return C, out
-
-
-def level_data_exact(world, level):
-    """What the GPU needs of a level (see the shader): its cell position at the anchor as three float32 words each for
-    fx, fy, fx + fy and fx - fy, the parities of the anchor's cell, and the offset of the cell centered on the cube's
-    corner (in cells, or a big number when it's out of reach)"""
-    C, ((ka, ra), (kb, rb)) = level_cell(world, level)
-    values = []
-    for r in (ra, rb, ra + rb, ra - rb):
-        values += words(r)
-    top = 1 << level
-    corner = [float(top - ka) if abs(top - ka) < 2 ** 20 else 1e9, float(top - kb) if abs(top - kb) < 2 ** 20 else 1e9]
-    return {"words": values, "parity": (ka % 2, kb % 2, 1 if level == 0 else 0), "corner": corner, "cell": C}
-
-
-def corner_level_data(level):
-    """level_data() measured from the domain's corner (the cube's corner, (N, N)), which is the middle of a cell of
-    every level: r = 1/2 along both axes"""
-    odd = 1 if level == 0 else 0
-    return {"words": [0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], "parity": (odd, odd, odd),
-            "corner": [0.0, 0.0], "cell": None}
-
-
-INSIDE, OUTSIDE, PARTLY = "inside", "outside", "partly"
-
-
-def interval_side(lo, hi):
-    """Where an interval of a signed distance (negative inside) is: wholly inside, outside or across 0"""
-    if hi < 0:
-        return INSIDE
-    if lo >= 0:
-        return OUTSIDE
-    return PARTLY
-
-
-def uniform_exact(world, level, extent):
-    """Whether a level is one color over the view, the square of offsets up to extent units along each in-face axis
-    from the folded anchor: None if a piece's edge may pass through it, else the color (sRGB) of the piece covering it,
-    or False for none. Exact: the lines' distances from the anchor in Fractions, the view's extent as an interval."""
-    C, ((ka, ra), (kb, rb)) = level_cell(world, level)
-    e = Fraction(extent) / C
-    if e >= Fraction(1, 8):
-        return None
-    pieces = []
-
-    def side(value, slope):
-        """The interval of a linear function of the view's offsets (its value at the anchor, its slope's L1 norm)"""
-        return value - slope * e, value + slope * e
-
-    # Gold lines along the cells' edges (fy near 0 or 1), from GAP to 1 - GAP along them
-    for along, across in ((ra, rb), (rb, ra)):
-        lo, hi = side(min(across, 1 - across) - Fraction(LINE), 1)          # distance outside the band
-        band = interval_side(lo, hi)
-        lo2, hi2 = side(max(Fraction(GAP) - along, along - (1 - Fraction(GAP))), 1)
-        span = interval_side(lo2, hi2)
-        if band == OUTSIDE or span == OUTSIDE:
-            where = OUTSIDE
-        elif band == INSIDE and span == INSIDE:
-            where = INSIDE
-        else:
-            where = PARTLY
-        pieces.append((where, GOLD))
-    # The star's outline: the band between its inner and outer boundaries (min of square and diamond distances)
-    u, w = ra - Fraction(1, 2), rb - Fraction(1, 2)
-    h = Fraction(RING) / 2
-    sq = max(abs(u), abs(w)) - Fraction(S_HALF)                             # changes by at most e
-    di = abs(u) + abs(w) - Fraction(STAR)                                     # by at most 2e
-    outer_lo, outer_hi = min(sq - h - e, di - Fraction(RING_DIAGONAL) - 2 * e), min(sq - h + e, di - Fraction(RING_DIAGONAL) + 2 * e)
-    inner_lo, inner_hi = min(sq + h - e, di + Fraction(RING_DIAGONAL) - 2 * e), min(sq + h + e, di + Fraction(RING_DIAGONAL) + 2 * e)
-    # In the band: inside the outer boundary and outside the inner
-    if outer_lo >= 0 or inner_hi < 0:
-        star = OUTSIDE
-    elif outer_hi < 0 and inner_lo >= 0:
-        star = INSIDE
-    else:
-        star = PARTLY
-    parity = (ka % 2 + kb % 2 + (1 if level == 0 else 0)) % 4
-    pieces.append((star, SQUARE[parity] if sq < di / math.sqrt(2.0) else TIP[parity]))
-    # The sun, in the cell centered on the cube's corner
-    top = 1 << level
-    if ka == top and kb == top:
-        radius = math.hypot(float(u), float(w))
-        if SUN_INNER * 0.9 - 2 * float(e) < radius < SUN_OUTER + 2 * float(e):
-            pieces.append((PARTLY, SUN))
-    if any(where == PARTLY for where, _ in pieces):
-        return None
-    for where, color in pieces:
-        if where == INSIDE:
-            return color
-    return False
-
-
-class CubeStars:
-    """The cube's star motif (the module's docstring), as a motif for Plan and the shader. A motif has: its name and
-    layout; first_level, the coarsest level with anything on it; base, the color under every level (sRGB);
-    finest_footprint, the most cells a pixel spans at the finest level drawn; level_data_exact() and
-    corner_level_data(), what a level needs from the anchor and from the domain's corner; level_rows(), those as the
-    shader's rows; uniform_exact(), whether a level is one color over the view; cuts(), what the shader's count of a
-    pixel's cut-outs starts from below a level that covers the view (sphere_sierpinski.Carpet's); paint_source() and
-    defines(), its part of the shader: its Level, levelAt(), paintAt(), tileClear(), foldInfo() and tooFine()."""
-
-    name = "stars"
-    layout = "cube"
-    first_level = 0
-    base = FLOOR
-    finest_footprint = RING / FINEST_PIXELS
-
-    def level_data_exact(self, world, level):
-        return level_data_exact(world, level)
-
-    def corner_level_data(self, world, level):
-        return corner_level_data(level)
-
-    def level_rows(self, world, level, data, kappa_anchor, kappa_corner, fine):
-        w = data["words"]
-        return [(kappa_anchor, kappa_corner, data["parity"][2], 1.0 if fine else 0.0), w[0:4], w[4:8], w[8:12],
-                (data["parity"][0], data["parity"][1], data["corner"][0], data["corner"][1])]
-
-    def uniform_exact(self, world, level, extent):
-        return uniform_exact(world, level, extent)
-
-    def cuts(self, world, level):
-        return 0
-
-    def paint_source(self):
-        return STAR_HELPERS + CUBE_PAINT_SOURCE
-
-    def defines(self, info):
-        star_defines(info)
-
-
-CUBE_STARS = CubeStars()
-
-
-def motif_of(layout, name):
-    """A layout's motif by its name (DEFAULTS' if there's none by that name)"""
-    motifs = {("cube", "stars"): CUBE_STARS, ("ico", "stars"): sphere_ico.STARS,
-              ("cube", sphere_sierpinski.MOTIF): sphere_sierpinski.CARPET,
-              ("ico", sphere_sierpinski.MOTIF): sphere_sierpinski.GASKET}
-    return motifs.get((layout, name)) or motifs[(layout, DEFAULTS["motif"])]
-
-
-def newton_steps(ref, mf):
-    """The fewest Newton steps the GPU's inverse of the chart's series needs for the folded offsets mf (the view's
-    samples, measured from ref): the first guess is good to the square of the view's size relative to its distance from
-    the corner, and each step squares that, so deep down views need none"""
-    if not len(mf):
-        return GPU_NEWTON
-    with np.errstate(all="ignore"):
-        best = ref.inverse_difference(mf, newton=GPU_NEWTON + 3, terms=GPU_TERMS)
-        size = float(np.max(np.abs(best)))
-        if not np.isfinite(size) or size == 0.0:
-            return GPU_NEWTON
-        for steps in range(GPU_NEWTON):
-            D = ref.inverse_difference(mf, newton=steps, terms=GPU_TERMS)
-            if float(np.max(np.abs(D - best))) <= NEWTON_ERROR * size:
-                return steps
-    return GPU_NEWTON
-
-
-class Plan:
-    """What a frame draws of a motif (DEFAULTS' if None), from the drone camera's place: the chart's reference at the
-    folded anchor, scaled for the view; the walls' distances; the levels drawn per pixel, coarse to fine, each with its
-    level_data(); the color under them (the motif's base, or the color of a coarser level covering the view) and the
-    shader's count of cut-outs to start from (the motif's cuts()).
-    Over a planet (planet.Planet), the motif starts at its handoff level (planet.handoff_level(), handoff its finest
-    texels a cell) and the planet is under it where no coarser level covers the view (on_planet); cut-outs are counted
-    from the handoff, so the motif starts afresh on the planet whatever its hidden coarser levels did."""
-
-    def __init__(self, world, camera, pixel_angle, clip_end, motif=None, planet=None, handoff=2.0):
-        self.world = world
-        self.motif = motif = motif or motif_of(world.layout, DEFAULTS["motif"])
-        nA = self.normal = world.normal()
-        h = float(height(world, camera, nA))
-        self.height = h
-        R = world.rho * world.N if world.n < 1000 else math.inf
-        # How far the view reaches over the sphere: to the horizon or the clip end
-        horizon = math.sqrt(max(h, 0.0) * (2.0 * R + max(h, 0.0))) if math.isfinite(R) else math.inf
-        reach = max(h, min(horizon, clip_end))
-        # Sample the view around the point below the camera, out to its reach: offsets in units, and units per map unit
-        below = camera + h * down(world, camera, nA)
-        e1 = np.cross(nA, (1.0, 0.0, 0.0) if abs(nA[0]) < 0.9 else (0.0, 1.0, 0.0))
-        e1 /= np.linalg.norm(e1)
-        e2 = np.cross(nA, e1)
-        radii = np.array([reach * 4.0 ** -k for k in range(0, 20) if reach * 4.0 ** -k > h * 1e-2])
-        angles = np.linspace(0.0, 2.0 * math.pi, 6, endpoint=False)
-        ring = np.cos(angles)[:, None] * e1 + np.sin(angles)[:, None] * e2
-        points = np.concatenate([below[None], (below + radii[:, None, None] * ring[None]).reshape(-1, 3)])
-        m = surface_offset(world, points, nA)
-        guess = max(1e-300, float(np.max(np.linalg.norm(m, axis=-1))))
-        charts, mf, _R, (D, J, corner) = inverse_from_guess(world, m, guess, jacobian=True, estimate=True)
-        sample_scale = charts.anchor.scale
-        # The view's extent from the anchor (corner points measured from the corner, so moved by the anchor's offset
-        # from it), and the part near the corner from the corner
-        if corner.any():
-            from_anchor = np.where(corner, D + world.to_corner(), D)
-            corner_extent = float(np.max(np.abs(D[corner]))) * 1.25 + 1e-300
-        else:
-            from_anchor = D
-            corner_extent = None
-        extent = float(np.max(np.abs(from_anchor))) * 1.25 + 1e-300
-        self.charts = charts = world.charts(extent, corner_extent)
-        self.newton = (newton_steps(charts.anchor, mf[~corner]),
-                       newton_steps(charts.corner, mf[corner] - charts.m_corner) if corner.any() else GPU_NEWTON)
-        self.reference = ref = charts.anchor
-        self.walls = ref.wall_distances()
-        self.extent = extent
-        # The finest level: the least footprint in units, a pixel's angle times the distance, times units per map
-        # unit there (the chart's stretch: dD = J dm / scale, and dm = dmap / rho near the point)
-        distance = np.linalg.norm(points - camera, axis=-1)
-        stretch = np.linalg.norm(np.abs(J), axis=-1) / (sample_scale * world.rho) / math.sqrt(2.0)
-        # At the cube's corner itself the chart's stretch is infinite (cells pinch to nothing): no sample there
-        footprint = pixel_angle * distance * stretch
-        footprint = footprint[np.isfinite(footprint) & (footprint > 0.0)]
-        if len(footprint):
-            finest = math.floor(world.n + world.level_shift + math.log2(motif.finest_footprint / float(np.min(footprint))))
-        else:
-            finest = world.n + world.level_shift
-        finest = max(motif.first_level, finest)
-        self.finest = finest
-        # Levels with cells under FINE_CELLS times the finest's are drawn in plain float32 (paintFine() in the shader)
-        self.fine_from = finest - FINE_LEVELS
-        first, offset = motif.first_level, 0
-        if planet is not None:
-            first = max(first, planets.handoff_level(world, motif, planet.pyramid, handoff))
-            offset = motif.cuts(world, first - 1) % 2 if first > motif.first_level else 0
-        self.first = first
-        # Coarse to fine: walk up from the finest until a level covers the view
-        base, cuts, per_pixel, on_planet = motif.base, 0, [], planet is not None
-        for level in range(finest, first - 1, -1):
-            C = world.cell(level)
-            if C >= COARSE * Fraction(extent):
-                u = uniform(world, motif, level, extent, offset)
-                if u is None:
-                    per_pixel.append(level)
-                elif u is not False:
-                    base, cuts, on_planet = u, (motif.cuts(world, level) - offset) % 2, False
-                    break
-            else:
-                per_pixel.append(level)
-            if len(per_pixel) >= MAX_LEVELS:
-                break
-        self.base = base
-        self.base_cuts = cuts
-        self.on_planet = on_planet
-        self.levels = list(reversed(per_pixel))
-        self.data = [level_data(world, motif, level) for level in self.levels]
-        self.corner_data = [motif.corner_level_data(world, level) for level in self.levels]
+def normal_of(world):
+    """The anchor's way up, a unit vector (cube axes)"""
+    return np.array(world.normal())
 
 
 # ----- drawing -----
 
-# Terms of Rančić's series the GPU sums: in the domain |Z| <= 1/4, so term 14 is below float32's rounding
-GPU_TERMS = 14
-# The most Newton steps the GPU takes inverting the series, and how close the fewest it takes must come to many more
-# over the view (relative to the view's extent: float32's rounding is 2^-24)
-GPU_NEWTON = 3
-NEWTON_ERROR = 2.0 ** -32
-# The level buffer's rows of 4 per level (see level_buffer(); the cube's take 5)
-LEVEL_ROWS = sphere_ico.LEVEL_ROWS
 # The tile pass's tiles, TILE x TILE pixels of the main pass (two of the GPU's SIMD groups, which then walk the same
 # levels), and how much more a pixel's footprint may be than at its tile's middle, past what the corners show
 TILE = 8
 TILE_SPREAD = 1.25
-
-
-def srgb_to_linear(rgb):
-    """An sRGB color, 0 to 255, as linear floats: the view's output is color managed, so it takes linear colors"""
-    def channel(c):
-        c /= 255.0
-        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-    return tuple(channel(c) for c in rgb)
-
-
-def glsl_vec3(rgb):
-    return "vec3(%r, %r, %r)" % srgb_to_linear(rgb)
 
 
 VERTEX_SOURCE = """
@@ -1565,70 +867,53 @@ void main()
 """
 
 
-def fragment_source(motif):
-    """The sphere's fragment shader for a motif: the shared head, helpers and main, its layout's chart, the motif and
-    the planet (planet.py; only the passes that paint compile it)"""
-    chart_source = sphere_ico.CHART_SOURCE if motif.layout == sphere_ico.LAYOUT else CUBE_CHART_SOURCE
-    return (SHADER_HEAD + chart_source + SHADER_HELPERS + motif.paint_source()
+def fragment_source(layout, motif, vertices=()):
+    """The sphere's fragment shader for a layout and a motif: the shared head, helpers and main, the layout's chart,
+    the motif's painting (its Level, levelAt(), paintAt(), tileClear(), foldInfo() and tooFine()) and the planet
+    (planet.py; only the passes that paint compile it). vertices: the icosahedron's, for its stars"""
+    ico = layout == sphere_ico.LAYOUT
+    if motif == sphere_sierpinski.MOTIF:
+        paint = sphere_sierpinski.GASKET_SOURCE if ico else sphere_sierpinski.CARPET_SOURCE
+    else:
+        paint = STAR_HELPERS + (sphere_ico.paint_source(vertices) if ico else CUBE_PAINT_SOURCE)
+    return (SHADER_HEAD + (sphere_ico.CHART_SOURCE if ico else CUBE_CHART_SOURCE) + SHADER_HELPERS + paint
             + "#if PLANET\n" + planets.PLANET_SOURCE + "#endif\n" + tiles3d.FOG_SOURCE + SHADER_MAIN)
 
 
-# Tests can replace the cube stars' fragment shader whole
-FRAGMENT_SOURCE = fragment_source(CUBE_STARS)
-
 # The uniform buffer, rows of 4 (std140) after the matrices
 SPHERE_MATRICES = ("uRayMatrix", "uWorldFromMap", "uViewProjection", "uFold")
-SPHERE_ROWS = ("uCamera", "uNormal", "uWalls", "uCornerOffset", "uRefA0", "uRefA1", "uRefA2", "uRefA3", "uRefA4",
-               "uRefC0", "uRefC1", "uRefC2", "uRefC3", "uRefC4", "uBase", "uFog", "uAir", "uUp", "uHaze",
-               "uClearAir", "uSun", "uPixelSize", "uTiles", "uMotif", "uPlanet", "uPlanetGrid")
+SPHERE_ROWS = tiling._native.SPHERE_ROWS
 
 
-def star_defines(info):
-    """Both layouts' star motifs' shader defines"""
-    for name in ("STAR", "S_HALF", "LINE", "GAP", "RING", "RING_DIAGONAL", "SUN_OUTER", "SUN_INNER", "FINEST_PIXELS"):
-        info.define(name, repr(float(globals()[name])))
-    info.define("HALF_RING", repr(RING / 2))
-    info.define("STAR_HALF_WIDTH", repr(max(RING / 2, RING_DIAGONAL * math.sqrt(0.5))))
-    info.define("SUN_POINTS", repr(float(SUN_POINTS)))
-    for p in range(4):
-        info.define(f"SQUARE{p}", glsl_vec3(SQUARE[p]))
-        info.define(f"TIP{p}", glsl_vec3(TIP[p]))
-    info.define("GOLD", glsl_vec3(GOLD))
-    info.define("SUN", glsl_vec3(SUN))
+def glsl(value):
+    """A number or a vector of the core's (sphere_defines()) as the shader's source has it, every digit"""
+    if isinstance(value, tuple):
+        return f"vec{len(value)}({', '.join(repr(v) for v in value)})"
+    return repr(value)
 
 
-def cube_chart_defines(info):
-    """The cube's chart's and fold's shader defines (sphere_ico.chart_defines() are the icosahedron's)"""
-    table = " ".join(f"if (k == {k}) return {chart.A_RANCIC[k]!r};" for k in range(1, GPU_TERMS)) + " return 0.0;"
-    info.define("SERIES_TABLE", table)
-    info.define("TERMS", str(GPU_TERMS))
-    info.define("MOBIUS_DET", "vec2(%r, %r)" % (chart.MOBIUS_DET.real, chart.MOBIUS_DET.imag))
-    info.define("CC", "vec2(%r, %r)" % (chart.CC.real, chart.CC.imag))
-    info.define("I13", "vec2(%r, %r)" % (chart.I13.real, chart.I13.imag))
-    for i, wall in enumerate(chart.WALLS):
-        info.define(f"WALL{i}", "vec3(%r, %r, %r)" % tuple(float(c) for c in wall))
-    info.define("FOLD_STEPS", str(chart.FOLD_STEPS))
-
-
-def make_shader(composite=False, write_depth=True, tiles=False, motif=CUBE_STARS):
-    """The sphere's shader for a motif (on its layout, the cube or the icosahedron), or with composite, the pass that
+def make_shader(layout, motif, composite=False, write_depth=True, tiles=False):
+    """The sphere's shader for a layout (the cube or the icosahedron) and a motif, or with composite, the pass that
     scales a lower resolution one up to the view (the same ray and depth, the color from the texture lowColor), or with
     tiles, the pass before either that says which levels each tile of pixels may have anything of (tileMain()).
     Without write_depth, for an offscreen, which has no depth buffer."""
     import gpu
+    # The chart's, the fold's, the motif's and the planet's numbers, the core's own: it plans the levels with them
+    numbers = tiling._native.sphere_defines(layout, motif)
+    table, most_levels = numbers.pop("SERIES_TABLE"), numbers.pop("MAX_LEVELS")
+    vertices = numbers.pop("ICO_VERTICES", ())
     info = gpu.types.GPUShaderCreateInfo()
     info.define("COMPOSITE", "1" if composite else "0")
     info.define("MASK", "1" if tiles else "0")
     info.define("PLANET", "0" if composite or tiles else "1")
-    planets.defines(info)
+    info.define("PLANET_DEBUG", "1" if planets.DEBUG else "0")
     info.define("WRITE_DEPTH", "1" if write_depth and not tiles else "0")
     info.define("TILE", repr(float(TILE)))
     info.define("SPREAD", repr(TILE_SPREAD))
-    if motif.layout == sphere_ico.LAYOUT:
-        sphere_ico.chart_defines(info)
-    else:
-        cube_chart_defines(info)
-    motif.defines(info)
+    for name, value in numbers.items():
+        info.define(name, glsl(value))
+    info.define("SERIES_TABLE",
+                " ".join(f"if (k == {k}) return {c!r};" for k, c in enumerate(table, 1)) + " return 0.0;")
     info.define("PI", repr(math.pi))
     info.define("HALF_PI", repr(math.pi / 2))
     info.define("SQRT_HALF", repr(math.sqrt(0.5)))
@@ -1643,9 +928,8 @@ def make_shader(composite=False, write_depth=True, tiles=False, motif=CUBE_STARS
             + " ".join(f"vec4 r{i};" for i in range(len(SPHERE_ROWS))))
     # The levels' data in a uniform buffer too, not a texture: a level's fetches from a texture stalled every pixel
     # until they came, level after level (four times the cost of the rest of the shader)
-    info.define("LEVEL_ROWS", str(LEVEL_ROWS))
     info.typedef_source(f"struct SphereValues {{ {rows} }};\n"
-                        f"struct LevelValues {{ vec4 rows[{LEVEL_ROWS * MAX_LEVELS}]; }};")
+                        f"struct LevelValues {{ vec4 rows[{numbers['LEVEL_ROWS'] * most_levels}]; }};")
     info.uniform_buf(0, "SphereValues", "sphereValues")
     info.uniform_buf(1, "LevelValues", "levelValues")
     for i, name in enumerate(SPHERE_MATRICES):
@@ -1666,95 +950,34 @@ def make_shader(composite=False, write_depth=True, tiles=False, motif=CUBE_STARS
     if write_depth and not tiles:
         info.depth_write('ANY')
     info.vertex_source(VERTEX_SOURCE)
-    info.fragment_source(FRAGMENT_SOURCE if motif is CUBE_STARS else fragment_source(motif))
+    info.fragment_source(fragment_source(layout, motif, vertices))
     return gpu.shader.create_from_info(info)
-
-
-def reference_rows(ref, newton=GPU_NEWTON):
-    """A sphere_chart.Reference's values for the shader, five rows of 4, and the Newton steps its inverse takes (an
-    IcoReference's xi~, T~ and w~ where the cube's z~, Z~ and v~ go)"""
-    if isinstance(ref, chart.IcoReference):
-        return [(ref.xi0.real, ref.xi0.imag, ref.T0.real, ref.T0.imag),
-                (ref.w0t.real, ref.w0t.imag, ref.w0.real, ref.w0.imag),
-                (ref.n0[0], ref.n0[1], ref.n0[2], ref.s0), (ref.t, ref.r, ref.rho1, ref.sigma),
-                (ref.scale, float(newton), 0.0, 0.0)]
-    return [(ref.z0.real, ref.z0.imag, ref.Z0.real, ref.Z0.imag), (ref.v0.real, ref.v0.imag, ref.w0.real, ref.w0.imag),
-            (ref.n0[0], ref.n0[1], ref.n0[2], ref.s0), (ref.t, ref.r, ref.rho1, ref.sigma),
-            (ref.scale, float(newton), 0.0, 0.0)]
-
-
-def clamp32(x):
-    """A float that fits a float32 (signs kept, overflow to +-1e30)"""
-    return max(-1.0e30, min(1.0e30, float(x)))
 
 
 def values_buffer(plan, camera, ray_matrix, world_from_map, view_projection, pixel_size, fog, sun_direction, tiles,
                   planet_rows=None, behind=False):
-    """The shader's uniform buffer for a frame (see SPHERE_MATRICES, SPHERE_ROWS); fog: its rows (fog_rows());
-    tiles: the main pass's size and the tile pass's; planet_rows: uPlanet and uPlanetGrid (planet.Planet.uniforms()), none without a planet; behind: the
-    sphere's depth behind everything, under 3D tiles"""
+    """The shader's uniform buffer for a frame (see SPHERE_MATRICES, SPHERE_ROWS) of plan (the core's SpherePlan); fog:
+    its rows (fog_rows()); tiles: the main pass's size and the tile pass's; planet_rows: uPlanet and uPlanetGrid, none
+    without a planet; behind: the sphere's depth behind everything, under 3D tiles"""
     import gpu
-    world = plan.world
     data = np.zeros(16 * len(SPHERE_MATRICES) + 4 * len(SPHERE_ROWS), np.float32)
-
-    def put_matrix(index, matrix):
+    for i, matrix in enumerate((ray_matrix, world_from_map, view_projection)):
         m4 = np.eye(4)
         m = np.asarray(matrix, dtype=float)
         m4[:m.shape[0], :m.shape[1]] = m
-        data[16 * index:16 * index + 16] = m4.T.ravel()          # GLSL keeps matrices by columns
-
-    put_matrix(0, ray_matrix)
-    put_matrix(1, world_from_map)
-    put_matrix(2, view_projection)
-    put_matrix(3, world.G.astype(float))
-    rows = {
-        "uCamera": (*camera, world.kappa),
-        "uNormal": (*plan.normal, world.rho),
-        "uWalls": (*[clamp32(s) for s in plan.walls], 0.0),
-        "uCornerOffset": (*[clamp32(s) for s in plan.charts.m_corner], 0.0),
-        "uBase": (*srgb_to_linear(plan.base), float(len(plan.levels))),
-        "uFog": fog[0],
-        "uAir": fog[1],
-        "uUp": fog[2],
-        "uHaze": fog[3],
-        "uClearAir": fog[4],
-        "uSun": (*sun_direction, 0.0),
-        "uPixelSize": (*pixel_size, 0.0, 0.0),
-        "uTiles": tuple(float(v) for v in tiles),
-        # The count of cut-outs above the levels drawn, OPAQUE_ONE (cellOffset()), and the depth behind everything
-        "uMotif": (float(plan.base_cuts), 1.0, 1.0 if behind else 0.0, 0.0),
-        "uPlanet": planet_rows[0] if planet_rows else (0.0, 0.0, 0.0, 0.0),
-        "uPlanetGrid": planet_rows[1] if planet_rows else (1.0, 1.0, 1.0, 1.0),
-    }
-    for i, row in enumerate(reference_rows(plan.charts.anchor, plan.newton[0])):
-        rows[f"uRefA{i}"] = row
-    for i, row in enumerate(reference_rows(plan.charts.corner, plan.newton[1])):
-        rows[f"uRefC{i}"] = row
-    start = 16 * len(SPHERE_MATRICES)
-    for i, name in enumerate(SPHERE_ROWS):
-        data[start + 4 * i:start + 4 * i + 4] = [clamp32(v) for v in rows[name]]
+        data[16 * i:16 * i + 16] = m4.T.ravel()          # GLSL keeps matrices by columns
+    data[48:64] = np.frombuffer(plan.fold(), np.float32)
+    data[64:] = np.frombuffer(plan.rows(camera, pixel_size, fog, sun_direction, tiles, behind), np.float32)
+    if planet_rows is not None:
+        # (the last rows: SPHERE_ROWS)
+        data[-8:] = np.ravel(planet_rows)
     return gpu.types.GPUUniformBuf(data)
-
-
-def level_buffer(plan):
-    """Each level's data for the shader, up to LEVEL_ROWS rows of 4 a level (the motif's level_rows()): first kappa,
-    the reference's dz~ to the level's cells, from the anchor and from the corner (signed: the cube's chart measures
-    from the face's corner, against the axes), then the motif's"""
-    import gpu
-    data = np.zeros((MAX_LEVELS, LEVEL_ROWS, 4), np.float32)
-    anchor, corner = plan.charts.anchor, plan.charts.corner
-    sign = plan.world.chart_sign
-    for i, (level, d) in enumerate(zip(plan.levels, plan.data)):
-        kappas = (sign * math.ldexp(1.0, anchor.e_delta + level), sign * math.ldexp(1.0, corner.e_delta + level))
-        rows = plan.motif.level_rows(plan.world, level, d, *kappas, level >= plan.fine_from)
-        for k, row in enumerate(rows):
-            data[i, k] = [clamp32(v) for v in row]
-    return gpu.types.GPUUniformBuf(data.ravel())
 
 
 # ----- the map's object -----
 
-_worlds = {}         # object name -> World, the one loops and moves change and drawing reads
+# object name -> (its version, its SphereWorld: the core's, which loops and moves change and drawing reads)
+_worlds = {}
 _floor = None        # the Floor drawing (its shader and cached plans)
 
 
@@ -1794,13 +1017,12 @@ def lift_of(obj):
     return float(obj.get(LIFT, 0.0))
 
 
-def lifted(world, p, lift, normal=None):
+def lifted(world, p, lift):
     """Map points p (from the map's origin) from the anchor's point on the sphere instead, as the sphere's own
     functions take them: the origin is R lift over it"""
     if not lift:
         return p
-    nA = world.normal() if normal is None else normal
-    return np.asarray(p, dtype=float) + math.ldexp(lift * world.rho, world.n) * nA
+    return np.asarray(p, dtype=float) + math.ldexp(lift * world.rho, world.n) * normal_of(world)
 
 
 def map_scale(world):
@@ -1842,10 +1064,9 @@ def air_view(obj, world, camera):
     meters = meters_log2(obj)
     if meters is None:
         return None
-    nA = world.normal()
     unit = float(np.linalg.norm(world_vector(obj, (1.0, 0.0, 0.0))))
-    height_world = float(height(world, camera, nA)) * unit
-    up = world_vector(obj, -down(world, camera, nA))
+    height_world = world.height(camera) * unit
+    up = -world_vector(obj, world.down(camera))
     up = up / np.linalg.norm(up)
     try:
         per_meter = 2.0 ** -meters
@@ -1883,97 +1104,36 @@ def fog_rows(scene, obj, world, camera, drone_scale, pixels_per_tangent):
 
 def origin_meters(world, lift):
     """The map's origin from the planet's center, meters (the tiles' coordinates, tiles3d.py)"""
-    return tiles3d.RADIUS * (1.0 + lift) * world.normal()
+    return tiles3d.RADIUS * (1.0 + lift) * normal_of(world)
 
 
-def ground_height(obj, world, p, tiles=None):
-    """How far map point p is above the ground of the tiles drawn last, straight down (map units; negative under it),
-    or None where no tile is drawn under it"""
-    tiles = tiles_of(obj) if tiles is None else tiles
-    if tiles is None or not tiles.last_draw:
+def meters_of(obj, world, p):
+    """Map point p from the planet's center, meters"""
+    return origin_meters(world, lift_of(obj)) + np.asarray(p, dtype=float) / map_scale(world)
+
+
+def ground_of(obj):
+    """What the flight asks of the ground under the drone on obj's 3D tiles (the core's EarthGround, flight.rs in the
+    engine's earth crate): it keeps the nearest point found and the valley level from tick to tick. With obj's settings
+    as they are."""
+    ground = _grounds.get(obj.name)
+    if ground is None:
+        ground = _grounds[obj.name] = tiling._native.EarthGround()
+    ground.set(*(float(setting(obj, name)) for name in ("tiles_base", "tiles_valley", "tiles_floor")))
+    return ground
+
+
+_grounds = {}        # object name -> ground_of()'s
+
+
+def ground_height(obj, world, p):
+    """How far map point p is above the ground of the tiles the drone's view shows, straight down (map units; negative
+    under it), or None without 3D tiles or where none is loaded under it"""
+    tiles = tiles_of(obj)
+    if tiles is None:
         return None
-    # A flight tick asks several times from the same place (auto scale, tidal lock, the horizon, the recenter)
-    key = (obj.name, world.text(), lift_of(obj), tuple(np.asarray(p, dtype=float).tolist()), id(tiles.last_draw),
-           len(tiles.tiles))
-    if key in _grounds:
-        return _grounds[key]
-    s = map_scale(world)
-    point = origin_meters(world, lift_of(obj)) + np.asarray(p, dtype=float) / s
-    # The same place as last time, to a rounding (GROUND_SAME of its height): the tick's moves between its questions
-    # (a scaling, a turn, the map recentered or looped under the drone) leave the drone where it is, but not p. Over a
-    # hole in the drawn tiles, each question then searched every drawn tile's box before the stand-ins'.
-    last = _ground_last.get(obj.name)
-    state = (tiles.last_draw, tiles.last_holes, tiles.drops, len(tiles.tiles))
-    if (last is not None and last[2] is not None and all(a is b for a, b in zip(last[0][:2], state[:2]))
-            and last[0][2:] == state[2:] and float(np.sum((point - last[1]) ** 2)) < (GROUND_SAME * last[2]) ** 2):
-        t = last[2]
-    else:
-        down_m = -point / np.linalg.norm(point)
-        t = tiles.ground(tiles.last_draw, point, down_m)
-        if t is None and tiles.last_holes:
-            # In a hole (a tile not in yet): the ground of the tile standing in for it, which is what's drawn there
-            t = tiles.hole_ground(tiles.last_holes, point, down_m)
-        if t is None:
-            # Off the selection's ground (flown off it since): the finest tile loaded there. None, and auto scale
-            # measured to the sphere, kilometers below the Alps' ground: the drone grew 13 times in a tick.
-            t = tiles.loaded_ground(point, down_m)
-        _ground_last[obj.name] = (state, point, t)
-    if len(_grounds) > 32:
-        _grounds.clear()
-    _grounds[key] = h = None if t is None else t * s
-    return h
-
-
-_grounds = {}        # ground_height()'s last answers
-# object name -> ground_height()'s last search: (the tiles' lists and counts), the point (meters), the way down to the
-# ground (meters, signed); and how near it a point is the same place, as a share of that
-_ground_last = {}
-GROUND_SAME = 1.0e-6
-
-
-def surface_distance(obj, world, p, tiles=None):
-    """How far map point p is from the nearest point of the ground of the tiles drawn last (map units): no further
-    than the ground straight down (ground_height()), negative under it, None where no tile is drawn under it. What
-    the floor (floor_move()), the Altitude readout (ground_vector()) and the ground the tiles select around the drone
-    measure: straight down, the ground jumps at every cliff's edge (beside the Matterhorn's face, from millimeters to
-    the glacier hundreds of meters below; auto scale, when it measured to the ground, grew the drone 512 times in a
-    tick).
-    The search costs a few milliseconds high over mountains, so it's made again only once the point has moved
-    NEAREST_MOVE of the distance or NEAREST_AGE seconds have passed; until then, the distance is to the nearest point
-    found last (a second-order error: exact while it stays the nearest), never more than straight down."""
-    import time
-    tiles = tiles_of(obj) if tiles is None else tiles
-    ground = ground_height(obj, world, p, tiles)
-    if ground is None or ground <= 0.0:
-        return ground
-    s = map_scale(world)
-    lift = lift_of(obj)
-    point = origin_meters(world, lift) + np.asarray(p, dtype=float) / s
-    state = (world.text(), lift)
-    last = _nearest.get(obj.name)
-    now = time.perf_counter()
-    if (last is not None and last[0] == state and now - last[1] < NEAREST_AGE
-            and np.linalg.norm(point - last[2]) < NEAREST_MOVE * last[3]):
-        return min(ground, float(np.linalg.norm(point - last[4])) * s) if last[4] is not None else ground
-    # No further than the nearest point found last, if it's still there: beside a cliff, high over the valley floor,
-    # the search within the distance straight down measured thousands of triangles
-    d, nearest = math.inf, None
-    if last is not None and last[4] is not None:
-        d, nearest = tiles.nearest_ground(tiles.last_draw, point, float(np.linalg.norm(point - last[4])) * (1.0 + 1e-9))
-    if nearest is None:
-        d, nearest = tiles.nearest_ground(tiles.last_draw, point, ground / s)
-    d = min(d, ground / s)
-    _nearest[obj.name] = (state, now, point, d, nearest)
-    return min(ground, d * s)
-
-
-# object name -> surface_distance()'s last search: (world, lift), time, point, distance, nearest point (meters)
-_nearest = {}
-# surface_distance() searches again once the point has moved this share of the distance, or after this many seconds
-NEAREST_MOVE = 0.05
-NEAREST_AGE = 0.1
-# The draw takes the flight's measure for the drone's distance to the ground while it's no older than this (seconds)
-NEAREST_FRESH = 0.5
+    h = ground_of(obj).height(tiles.core, meters_of(obj, world, p))
+    return None if h is None else h * map_scale(world)
 
 
 def setting(obj, name):
@@ -1983,11 +1143,11 @@ def setting(obj, name):
 
 
 def world_of(obj):
-    """obj's World, read again if its properties changed under it (an undo)"""
+    """obj's world (the core's SphereWorld), read again if its properties changed under it (an undo)"""
     cached = _worlds.get(obj.name)
     version = obj.get(VERSION, 0)
     if cached is None or cached[0] != version:
-        world = World.from_text(obj[STATE], float(setting(obj, "rho")))
+        world = tiling._native.SphereWorld(obj[STATE], float(setting(obj, "rho")))
         _worlds[obj.name] = cached = (version, world)
     return cached[1]
 
@@ -2046,149 +1206,48 @@ def surface_vector(obj, camera_world):
     ramps. It doesn't jump, either, as a finer tile's ground comes in or a cliff's edge goes by."""
     world = world_of(obj)
     p = map_point(obj, camera_world)
-    nA = world.normal()
-    q = lifted(world, p, lift_of(obj), nA)
-    h = base_height(obj, world, p) if setting(obj, "tiles") else float(height(world, q, nA))
-    return world_vector(obj, h * down(world, q, nA))
+    q = lifted(world, p, lift_of(obj))
+    h = base_height(obj, world, p) if setting(obj, "tiles") else world.height(q)
+    return world_vector(obj, h * np.array(world.down(q)))
 
 
 def base_height(obj, world, p):
-    """How far map point p is over the valley level (base_of()), in map units, at least BASE_LEAST meters: the height
-    auto scale measures with 3D tiles (surface_vector())"""
-    nA = world.normal()
-    s = map_scale(world)
-    h = float(height(world, lifted(world, p, lift_of(obj), nA), nA))
-    return max(h - base_of(obj) * s, BASE_LEAST * s)
-
-
-# base_height()'s least, meters: where dives end, the drone held a floor over the valley's floor (floor_of()) as for
-# this height (about a meter up, at the usual drone scale for its height: where the tiles' detail is still sharp), and
-# a drone under the valley level (in a coarse tile's sag) isn't measured through it
-BASE_LEAST = 10.0
-
-
-def base_of(obj):
-    """The valley level auto scale measures the drone's height over (follow_base()), meters over sea level: tiles_base
-    until the drone has flown"""
-    kept = _bases.get(obj.name)
-    return kept[0] if kept is not None else float(setting(obj, "tiles_base"))
+    """How far map point p is over the valley level (follow_base()), in map units, at least 10 meters: the height auto
+    scale measures with 3D tiles (surface_vector())"""
+    return ground_of(obj).base_height(meters_of(obj, world, p)) * map_scale(world)
 
 
 def follow_base(obj, camera_world):
     """Once a flight tick (ER_OT_Fly), the valley level under a drone camera at camera_world (world space), on a
     sphere with 3D tiles: the lowest ground around it, within the "tiles_valley" setting's share of its height over
-    tiles_base (valley_ground()), never under tiles_base nor over the ground straight below the drone. On a ridge that
-    takes in the valleys beside it, so the drone's height is over the valley, not the ridge, and over a city it's the
-    streets' level. Looked for at a point or a few a tick (VALLEY_PER_TICK: all of them in one tick took 5 ms, a missed
-    frame every fifth of a second), a round of them giving the level to ease toward over BASE_EASE seconds, so a lower
-    valley come into reach grows the drone smoothly; dropped to the ground straight below at once, though, so flown off
-    an edge whose lower ground wasn't in reach yet, the drone isn't measured as under the valley level and shrunk to
-    BASE_LEAST."""
-    if not setting(obj, "tiles"):
-        return
-    lowest = float(setting(obj, "tiles_base"))
-    share = float(setting(obj, "tiles_valley"))
-    tiles = tiles_of(obj)
-    now = time.perf_counter()
-    if share <= 0.0 or tiles is None or not tiles.tiles:
-        _bases[obj.name] = [lowest, lowest, None, 0, now]
-        return
-    world = world_of(obj)
-    s = map_scale(world)
-    p = map_point(obj, camera_world)
-    point = origin_meters(world, lift_of(obj)) + p / s
-    altitude = float(np.linalg.norm(point)) - tiles3d.RADIUS
-    ground = ground_height(obj, world, p, tiles)
-    below = altitude - ground / s if ground is not None else None
-    reach = share * max(altitude - lowest, BASE_LEAST)
-    kept = _bases.get(obj.name)
-    count = len(VALLEY_RINGS) * VALLEY_RAYS
-    if kept is None or now - kept[4] > BASE_STALE:
-        # A flight starting, or one long after the last: the level where the drone is now, all at once, not eased from
-        # where it was
-        found = valley_ground(tiles, point, reach, range(count), lazy=False)
-        lows = [h for h in (found, below) if h is not None]
-        base = target = max(lowest, min(lows)) if lows else lowest
-        _bases[obj.name] = [base, target, None, 0, now]
-        return
-    base, target, round_low, index, _then = kept
-    found = valley_ground(tiles, point, reach, range(index, min(index + VALLEY_PER_TICK, count)))
-    if found is not None:
-        round_low = found if round_low is None else min(round_low, found)
-    index += VALLEY_PER_TICK
-    if index >= count:
-        lows = [h for h in (round_low, below) if h is not None]
-        if lows:
-            target = max(lowest, min(lows))
-        round_low, index = None, 0
-    base += (target - base) * (1.0 - math.exp(-(now - kept[4]) / BASE_EASE))
-    if below is not None:
-        base = min(base, max(lowest, below))
-    _bases[obj.name] = [base, target, round_low, index, now]
-
-
-def valley_ground(tiles, point, reach, samples, lazy=True):
-    """The lowest ground (meters over sea level) of the loaded tiles straight down from points around point (meters,
-    from the planet's center), on rings out to reach meters across the planet's surface (VALLEY_RINGS, VALLEY_RAYS a
-    ring; samples: which of them, numbered ring by ring), or None where none's loaded. The finest tile loaded at each,
-    in view or not: behind the drone, the valley it came from is still loaded. lazy: only where that tile has been
-    searched before, the others made ready on the worker thread for the next round (Tileset.loaded_ground())."""
-    up = point / np.linalg.norm(point)
-    side = np.cross(up, (0.0, 0.0, 1.0) if abs(up[2]) < 0.9 else (1.0, 0.0, 0.0))
-    side /= np.linalg.norm(side)
-    other = np.cross(up, side)
-    # The search remembers the triangle it hit last in each tile, for the drone's next tick: kept as it was
-    tile = tiles.tiles.get(tiles.ground_tile)
-    last_hit = tile.last_hit if tile is not None else None
-    lowest = None
-    among = tiles.loaded_around(point, max(VALLEY_RINGS) * reach)
-    for sample in samples:
-        ring, k = divmod(sample, VALLEY_RAYS)
-        angle = (k + 0.5 * (ring % 2)) * 2.0 * math.pi / VALLEY_RAYS
-        q = point + VALLEY_RINGS[ring] * reach * (math.cos(angle) * side + math.sin(angle) * other)
-        r = float(np.linalg.norm(q))
-        t = tiles.loaded_ground(q, -q / r, among, lazy=lazy)
-        if t is not None:
-            h = r - t - tiles3d.RADIUS
-            lowest = h if lowest is None else min(lowest, h)
-    if tile is not None:
-        tile.last_hit = last_hit
-    return lowest
-
-
-# object name -> follow_base()'s [valley level, the level it eases toward (meters over sea level), the lowest ground of
-# the round of points so far, the round's next point, the tick's time]
-_bases = {}
-# follow_base(): the rings looked down from (shares of the reach), the rays on each and how many a tick, how long the
-# level takes to ease most of the way (seconds, the time constant), and a gap after which a flight starts over. One a
-# tick, a round of them is 0.4 s, well within the easing; each is a third of a millisecond over the Alps (three a tick
-# were a quarter of the tick)
-VALLEY_RINGS = (0.25, 0.5, 1.0)
-VALLEY_RAYS = 8
-VALLEY_PER_TICK = 1
-BASE_EASE = 1.0
-BASE_STALE = 1.0
+    tiles_base, never under tiles_base nor over the ground straight below the drone (the core's Ground::follow_base()).
+    On a ridge that takes in the valleys beside it, so the drone's height is over the valley, not the ridge, and over a
+    city it's the streets' level. A lower valley come into reach grows the drone smoothly, the level easing to it."""
+    if setting(obj, "tiles"):
+        ground_of(obj).follow_base(tiles_of(obj).core, meters_of(obj, world_of(obj), map_point(obj, camera_world)))
 
 
 def ground_vector(obj, camera_world):
     """From a camera (world space) to the nearest point of the ground straight below it (world space): with 3D tiles,
-    as long as the distance to their nearest ground, where they're drawn (surface_distance()), the way down still the
-    sphere's; without them, the sphere's (surface_vector()). What the Altitude readout measures."""
+    as long as the distance to their nearest ground, where they're drawn, the way down still the sphere's; without them,
+    the sphere's (surface_vector()). What the Altitude readout measures: straight down, the ground jumps at every
+    cliff's edge (beside the Matterhorn's face, from millimeters to the glacier hundreds of meters below)."""
     if not setting(obj, "tiles"):
         return surface_vector(obj, camera_world)
     world = world_of(obj)
     p = map_point(obj, camera_world)
-    nA = world.normal()
-    q = lifted(world, p, lift_of(obj), nA)
-    h = surface_distance(obj, world, p)
-    if h is None:
-        h = float(height(world, q, nA))
+    q = lifted(world, p, lift_of(obj))
+    d = ground_of(obj).distance(tiles_of(obj).core, meters_of(obj, world, p))
+    if d is not None:
+        h = d * map_scale(world)
+    else:
+        h = world.height(q)
         # With 3D tiles, none loaded under it: over the lift (their ground under the drone when last there, within a
         # fraction of its height, recenter_move()), not the sphere, kilometers below mountains
         over_lift = h - math.ldexp(lift_of(obj) * world.rho, world.n)
         if over_lift > 0.0:
             h = over_lift
-    return world_vector(obj, h * down(world, q, nA))
+    return world_vector(obj, h * np.array(world.down(q)))
 
 
 def center_vector(obj, camera_world):
@@ -2203,7 +1262,7 @@ def center_vector(obj, camera_world):
     except OverflowError:
         return np.full(3, math.inf)
     with np.errstate(over="ignore", invalid="ignore"):
-        return world_vector(obj, -R * world.normal() - p)
+        return world_vector(obj, -R * normal_of(world) - p)
 
 
 def crossing(obj, start_world, end_world):
@@ -2213,26 +1272,23 @@ def crossing(obj, start_world, end_world):
     camera over it: their dives stop (loop_factor()), and there, flying on into the ground brought the drone within
     its clip_start of it, which hid it."""
     world = world_of(obj)
-    nA = world.normal()
     lift = lift_of(obj)
     scale = float(np.linalg.norm(world_vector(obj, (1.0, 0.0, 0.0))))
     start = map_point(obj, start_world)
-    h0 = float(height(world, lifted(world, start, lift, nA), nA))
-    h1 = float(height(world, lifted(world, map_point(obj, end_world), lift, nA), nA))
+    h0 = world.height(lifted(world, start, lift))
+    h1 = world.height(lifted(world, map_point(obj, end_world), lift))
     ground = ground_height(obj, world, start)
     standoff = 0.0
     # At the bottom only (no diving left): above it auto scale shrinks the drone as it nears the ground (below)
     bottom = ground is not None and loop_factor(obj, 2.0) == 1.0
-    # With 3D tiles, where the step itself first meets them, whatever its way (Tileset.step_meets_ground()): the
-    # ground under its start taken as level across it missed a slope rising ahead, and a fast drone went into a
+    # With 3D tiles, where the step itself first meets them, whatever its way (the core's Tileset::step_meets_ground()):
+    # the ground under its start taken as level across it missed a slope rising ahead, and a fast drone went into a
     # mountainside (the Godot host's Earth at 1000 newtons, 14 December 2026). As its distances along it, world units.
-    tiles = tiles_of(obj)
-    if ground is not None and ground > 0.0 and tiles is not None and tiles.last_draw:
+    if ground is not None and ground > 0.0:
         s = map_scale(world)
-        origin = origin_meters(world, lift)
-        a_m = origin + np.asarray(start, dtype=float) / s
-        b_m = origin + np.asarray(map_point(obj, end_world), dtype=float) / s
-        hit = tiles.step_meets_ground(tiles.last_draw, a_m, b_m)
+        a_m = meters_of(obj, world, start)
+        b_m = meters_of(obj, world, map_point(obj, end_world))
+        hit = tiles_of(obj).core.step_meets_ground(a_m, b_m)
         if hit is not None:
             standoff = drone_clip_start() if bottom else 0.0
             h0 = hit * s * scale - standoff
@@ -2255,151 +1311,44 @@ def crossing(obj, start_world, end_world):
 
 def floor_of(obj, p=None):
     """The floor over the sphere's 3D tiles' ground, meters: the "tiles_floor" setting's share of how far the drone
-    camera's lens clip reaches (clip_reach()), 0 without tiles or a floor. No nearer than that, the ground is never
+    camera's lens clip reaches (lens_reach()), 0 without tiles or a floor. No nearer than that, the ground is never
     inside the lens clip, whichever way the drone looks. In the clip's reach rather than meters, since auto scale
     doesn't shrink the drone as it nears the ground (surface_vector()): a meter's floor under a drone grown to skim the
-    Alps would be inside its clip, and the ground under it cut away. For a drone at map point p, no more than
-    FLOOR_MOST of its height over the valley level (base_height()): auto scale grows the drone as the floor lifts it,
-    and the floor with it, so a drone whose floor reached its height (the scale control lets the lens clip reach
-    further than that) would be lifted ever higher, never coming to rest."""
-    if not setting(obj, "tiles"):
-        return 0.0
-    share = max(0.0, float(setting(obj, "tiles_floor")))
+    Alps would be inside its clip, and the ground under it cut away. For a drone at map point p, no more than a share of
+    its height over the valley level (the core's Ground::floor_of())."""
+    share = max(0.0, float(setting(obj, "tiles_floor"))) if setting(obj, "tiles") else 0.0
     if share == 0.0:
         return 0.0
     world = world_of(obj)
-    s = map_scale(world)
-    world_per_map_unit = float(np.linalg.norm(world_vector(obj, (1.0, 0.0, 0.0))))
-    # (by the lens clip as it is, but never past its rest: auto scale sizes the drone by its height and the clip goes
-    # with the drone's scale, so a lens made longer than the height can't be kept off the ground; the floor followed it
-    # up, lifted the drone, grew with it, and the drone went up kilometers (the Godot host's Earth, the user's flight
-    # of 14 December 2026). Made longer, the lens cuts into the ground, as it's meant to)
-    floor = share * min(clip_reach(), rest_clip_reach()) / (world_per_map_unit * s)
-    if p is not None:
-        floor = min(floor, FLOOR_MOST * base_height(obj, world, p) / s)
-    return floor
+    reach = lens_reach(obj, world)
+    return share * reach if p is None else ground_of(obj).floor_of(meters_of(obj, world, p), reach)
 
 
-# The floor's most, a share of the drone's height over the valley level (floor_of()): held there, the drone is at most
-# as far over the ground as the ground is over the valley level
-FLOOR_MOST = 0.5
+def lens_reach(obj, world):
+    """How far the drone camera's lens clip reaches, meters: as it is, but never past its rest. Auto scale sizes the
+    drone by its height and the clip goes with the drone's scale, so a lens made longer than the height can't be kept
+    off the ground; the floor followed it up, lifted the drone, grew with it, and the drone went up kilometers (the
+    Godot host's Earth, the user's flight of 14 December 2026). Made longer, the lens cuts into the ground, as it's
+    meant to."""
+    unit = float(np.linalg.norm(world_vector(obj, (1.0, 0.0, 0.0))))
+    return min(clip_reach(), rest_clip_reach()) / (unit * map_scale(world))
 
 
 def floor_move(obj, camera_world):
     """The move (world space) that takes a drone camera at camera_world out of the floor over the sphere's 3D tiles,
     floor_of() meters over their ground where drawn, or None if it isn't in it (see ER_OT_Fly.stop_at_surface()).
-    The least move out: flown into the floor at a slant, what's left of the flight is its part along it, so the drone
-    glides along the ground, up and down slopes and along cliffs. Each pass finds the ground's nearest point and holds
-    the drone a floor off the plane through it, square to the way out (from under the ground, flown past it in a tick
-    or a finer tile's ground come in higher, the way out through that point; straight up where none is drawn near, a
-    coarser tile standing in for one not in yet), and the move is to the nearest place off all the passes' planes at
-    once (off_planes()). In a crease, out of one slope is into the other: pushed out of one at a time, three passes
-    didn't settle between two at a shallow angle, and pressed into one, the drone shook by a centimeter a frame a meter
-    from the rock.
+    The least move out (the core's Ground::floor_move()): flown into the floor at a slant, what's left of the flight is
+    its part along it, so the drone glides along the ground, up and down slopes and along cliffs.
 
     Auto scale measures the drone's height over the valley (surface_vector()), not to the ground, so the floor is the
-    lens clip's reach (floor_of()), which grows with the drone: over the mountains, where it's big for how near the
-    ground is, it skims their tops further up, and on the valley's floor it comes down close."""
-    p = map_point(obj, camera_world)
-    floor = floor_of(obj, p)
-    tiles = tiles_of(obj) if floor > 0.0 else None
-    if tiles is None or not tiles.last_draw:
+    lens clip's reach, which grows with the drone: over the mountains, where it's big for how near the ground is, it
+    skims their tops further up, and on the valley's floor it comes down close."""
+    if floor_of(obj) == 0.0:
         return None
     world = world_of(obj)
-    s = map_scale(world)
-    lift = lift_of(obj)
-    origin = origin_meters(world, lift)
-    end = origin + p / s
-    # The planes, as n.move >= b for the move from end (meters, small: no cancellation against the planet's radius)
-    normals, bounds = [], []
-    move = np.zeros(3)
-    contact = None
-    for _ in range(FLOOR_PASSES):
-        ground = ground_height(obj, world, p + move * s, tiles)
-        if ground is None:
-            break
-        ground /= s
-        point = end + move
-        up = point / np.linalg.norm(point)
-        if ground >= 0.0:
-            # Far over it by the nearest ground measured last, it isn't searched for again (surface_distance(): it's
-            # searched again once the drone has moved a twentieth of the way, twenty times a second at a cruise, 0.6 ms
-            # each over the Alps) until the drone may be within FLOOR_CLEAR floors of it, or NEAREST_FRESH s on
-            last = _nearest.get(obj.name)
-            if (ground > floor and last is not None and last[0][1] == lift
-                    and time.perf_counter() - last[1] < NEAREST_FRESH
-                    and (1.0 - FLOOR_SLACK) * last[3] - float(np.linalg.norm(point - last[2])) > FLOOR_CLEAR * floor):
-                break
-            # Nothing's within the floor if the nearest ground found last (surface_distance(), searched again as the
-            # drone moves) was further than the floor and the way flown since, with FLOOR_SLACK of it for finer tiles
-            # come in since (they move the ground by their parent's error, a few percent of its distance): the search
-            # every tick, for the tiles whose boxes the drone is in, was a fifth of the tick, for a drone that's mostly
-            # far from the floor
-            if ground > floor:
-                surface_distance(obj, world, p + move * s, tiles)
-            last = _nearest.get(obj.name)
-            if (ground > floor and last is not None
-                    and (1.0 - FLOOR_SLACK) * last[3] - float(np.linalg.norm(point - last[2])) > floor):
-                break
-            # The nearest ground can be beside it (a slope, a cliff), no further than straight down
-            d, nearest = tiles.nearest_ground(tiles.last_draw, point, min(ground, floor))
-            if d >= floor * (1.0 - FLOOR_TOLERANCE):
-                break
-            out = (point - nearest) / d if nearest is not None and d > 0.0 else up
-            depth = floor - d
-        else:
-            d, nearest = tiles.nearest_ground(tiles.last_draw, point, -ground)
-            out = (nearest - point) / d if nearest is not None and d > 0.0 else up
-            depth = floor + d
-        # Off the plane by the floor: out . (end + move - point) >= depth
-        normals.append(out)
-        bounds.append(depth + float(out @ move))
-        move = off_planes(np.array(normals), np.array(bounds))
-        contact = nearest
-    if not move.any():
-        return None
-    if contact is not None:
-        # The next measure of the ground (surface_distance()) from the point the floor holds the drone off, so the two
-        # agree: from the nearest point it found last, it read the drone a little further (auto scale's jitter, when
-        # it measured to the ground)
-        _nearest[obj.name] = ((world.text(), lift), time.perf_counter(), end + move, floor, contact)
-    return world_vector(obj, move * s)
-
-
-def off_planes(normals, bounds):
-    """The shortest move x with normals[i] . x >= bounds[i] for every i (normals unit): the nearest place off a few
-    planes at once. The constraints it rests on are a subset (at most 3 in 3D), where x is a combination of their
-    normals with no negative weight: tried in turn, the shortest that keeps every constraint."""
-    if (bounds <= 0.0).all():
-        return np.zeros(3)
-    best = None
-    count = len(bounds)
-    for size in range(1, min(count, 3) + 1):
-        for subset in itertools.combinations(range(count), size):
-            N = normals[list(subset)]
-            try:
-                weights = np.linalg.solve(N @ N.T, bounds[list(subset)])
-            except np.linalg.LinAlgError:
-                continue
-            if (weights < 0.0).any():
-                continue
-            x = N.T @ weights
-            if (normals @ x >= bounds - FLOOR_TOLERANCE * np.abs(bounds).max()).all():
-                if best is None or x @ x < best @ best:
-                    best = x
-        if best is not None:
-            return best
-    # No subset keeps them all (planes facing each other across a gap narrower than the floor): out of the last one
-    return normals[-1] * bounds[-1]
-
-
-# floor_move()'s passes at most, and how far within the floor counts as on it (a share of it: float64's rounding)
-FLOOR_PASSES = 4
-FLOOR_TOLERANCE = 1e-6
-# The share of the nearest ground's distance that finer tiles may have moved it by since it was measured (floor_move())
-FLOOR_SLACK = 0.1
-# floor_move() looks for the nearest ground again only once the drone may be within this many floors of it
-FLOOR_CLEAR = 2.0
+    point = meters_of(obj, world, map_point(obj, camera_world))
+    move = ground_of(obj).floor_move(tiles_of(obj).core, point, lens_reach(obj, world))
+    return None if move is None else world_vector(obj, np.array(move) * map_scale(world))
 
 
 def clip_reach():
@@ -2483,9 +1432,9 @@ def loop(obj, factor, camera_world):
     power = round(math.log2(factor))
     move = None
     if power > 0:
-        dive(world, power)
+        world.dive(power)
     elif power < 0:
-        offset = climb(world, -power, lifted(world, map_point(obj, camera_world), lift))
+        offset = world.climb(-power, lifted(world, map_point(obj, camera_world), lift))
         # The origin is R lift over the sphere, so it moves (1 + lift) times as far as the anchor's point
         move = world_vector(obj, (1.0 + lift) * np.asarray(offset)) if offset is not None else None
     save(obj, world)
@@ -2509,23 +1458,21 @@ def at_top(obj):
 
 
 def recenter_move(obj, camera_world):
-    """Move the anchor under the drone camera if it has moved off it (see recenter()), and with 3D tiles, the lift to
-    their ground's height under it if that's moved off it as far: the move of the map's origin in world units (the
-    drone moves by minus it), or None. With 3D tiles, a drone under their ground is also lifted out of it (that part
-    of the move moves the drone, not the map)."""
+    """Move the anchor under the drone camera if it has moved off it (the core's SphereWorld.recenter()), and with 3D
+    tiles, the lift to their ground's height under it if that's moved off it as far: the move of the map's origin in
+    world units (the drone moves by minus it), or None. With 3D tiles, a drone under their ground is also lifted out of
+    it (that part of the move moves the drone, not the map)."""
     world = world_of(obj)
     p = map_point(obj, camera_world)
     lift = lift_of(obj)
-    nA = world.normal()
-    q = lifted(world, p, lift, nA)
-    tiles = tiles_of(obj)
-    ground = ground_height(obj, world, p, tiles) if tiles is not None else None
-    over_sphere = float(height(world, q, nA))
+    q = lifted(world, p, lift)
+    ground = ground_height(obj, world, p)
+    over_sphere = world.height(q)
     # Only once the drone is a few units from the anchor's point or a fair way relative to its height: every move
     # rebuilds the frame's plan
     h = abs(ground if ground is not None else over_sphere)
     reach = max(RECENTER_UNITS, h / world.rho * RECENTER_HEIGHTS)
-    offset = recenter(world, q, reach)
+    offset = world.recenter(q, reach)
     # The origin is R lift over the sphere, so it moves (1 + lift) times as far as the anchor's point
     move = None if offset is None else (1.0 + lift) * np.asarray(offset)
     new_lift = lift
@@ -2534,7 +1481,7 @@ def recenter_move(obj, camera_world):
         # The lift that puts the origin on the ground under the drone (its height over the sphere, a share of R)
         target = math.ldexp((over_sphere - ground) / world.rho, -world.n)
         if abs(math.ldexp(target - lift, world.n)) > reach:
-            rise = math.ldexp((target - lift) * world.rho, world.n) * world.normal()
+            rise = math.ldexp((target - lift) * world.rho, world.n) * normal_of(world)
             move = rise if move is None else move + rise
             new_lift = target
         if ground < 0.0:
@@ -2545,7 +1492,7 @@ def recenter_move(obj, camera_world):
             unit = float(np.linalg.norm(world_vector(obj, (1.0, 0.0, 0.0))))
             floor = floor_of(obj, p)
             standoff = floor * map_scale(world) if floor > 0.0 else drone_clip_start() / unit
-            pop = -(-ground + standoff) * world.normal()
+            pop = -(-ground + standoff) * normal_of(world)
     if move is None and pop is None:
         return None
     if move is not None:
@@ -2564,7 +1511,7 @@ def select_if_looking_at_it(scene, camera, rig_names=("Drone", "Drone_Camera", "
         world = world_of(obj)
         c = lifted(world, map_point(obj, camera.matrix_world.translation), lift_of(obj))
         forward = map_vector(obj, np.array(camera.matrix_world.to_3x3())[:, 2] * -1.0)
-        if np.isfinite(ray_hit(world, c, forward)):
+        if np.isfinite(world.ray_hit(c, forward)):
             for o in bpy.context.selected_objects:
                 o.select_set(False)
             obj.select_set(True)
@@ -2592,7 +1539,7 @@ class Floor:
     def __init__(self):
         from gpu_extras.batch import batch_for_shader
         self.shaders = {}          # (layout, motif) -> its main, composite, lower resolution and tile shaders
-        cube = self.shaders_for(motif_of("cube", DEFAULTS["motif"]))
+        cube = self.shaders_for("cube", DEFAULTS["motif"])
         triangle = {"pos": [(-1.0, -1.0), (3.0, -1.0), (-1.0, 3.0)]}
         self.batch = batch_for_shader(cube[0], 'TRIS', triangle)
         self.composite_batch = batch_for_shader(cube[1], 'TRIS', triangle)
@@ -2605,24 +1552,26 @@ class Floor:
         self.empty_textures = None # for the planet's samplers without a planet
         self.planet_views = {}     # object name -> (key, camera, ray matrix, the tiles it needed)
 
-    def shaders_for(self, motif):
-        """A motif's shaders (make_shader()): the main pass, the composite, the lower resolution pass, the tile pass;
-        made the first time a sphere with it draws"""
-        key = (motif.layout, motif.name)
+    def shaders_for(self, layout, motif):
+        """A layout's and motif's shaders (make_shader()): the main pass, the composite, the lower resolution pass, the
+        tile pass; made the first time a sphere with it draws"""
+        key = (layout, motif)
         shaders = self.shaders.get(key)
         if shaders is None:
-            shaders = self.shaders[key] = (make_shader(motif=motif), make_shader(composite=True, motif=motif),
-                                           make_shader(write_depth=False, motif=motif),
-                                           make_shader(tiles=True, motif=motif))
+            shaders = self.shaders[key] = (make_shader(layout, motif), make_shader(layout, motif, composite=True),
+                                           make_shader(layout, motif, write_depth=False),
+                                           make_shader(layout, motif, tiles=True))
         return shaders
 
     def plan_for(self, obj, world, motif, camera, pixel_angle, clip_end, planet=None, handoff=2.0):
-        """The plan for a view, kept while the camera stays within PLAN_MOVE of its height of where it was made (the
-        shader gets the camera's place every frame; the plan only says which levels to draw and how to scale them)"""
+        """The plan for a view (the core's SpherePlan: the levels to draw, each one's place at the anchor, and the
+        chart's numbers for the shader) and its level buffer, kept while the camera stays within PLAN_MOVE of its height
+        of where it was made (the shader gets the camera's place every frame; the plan only says which levels to draw
+        and how to scale them)"""
         import time
-        h = max(abs(float(height(world, camera))), 1e-300)
+        h = max(abs(world.height(camera)), 1e-300)
         step = h * PLAN_MOVE
-        key = (world.text(), motif.name, round(math.log2(h) / PLAN_MOVE),
+        key = (world.text(), motif, round(math.log2(h) / PLAN_MOVE),
                tuple(np.round(np.asarray(camera) / step).astype(np.int64)),
                round(math.log2(max(pixel_angle, 1e-30)) * 8), round(math.log2(max(clip_end, 1e-30)) * 8),
                planet.pyramid.folder if planet is not None else None, handoff)
@@ -2630,8 +1579,10 @@ class Floor:
         if cached is not None and cached[0] == key:
             return cached[1], cached[2]
         start = time.perf_counter()
-        plan = Plan(world, camera, pixel_angle, clip_end, motif, planet, handoff)
-        levels = level_buffer(plan)
+        import gpu
+        plan = world.plan(motif, camera, pixel_angle, clip_end,
+                          (planet.tiles.finest_texel, handoff) if planet is not None else None)
+        levels = gpu.types.GPUUniformBuf(np.frombuffer(plan.level_rows(), np.float32))
         self.plan_ms = (time.perf_counter() - start) * 1000.0
         self.plans[obj.name] = (key, plan, levels)
         return plan, levels
@@ -2710,15 +1661,14 @@ class Floor:
                                  up, 2.0 / (window[1][1] * height))
         # 3D tiles first: where they cover the whole view, the sphere isn't drawn; elsewhere it's behind them
         tileset = tiles_of(obj)
-        selection = None
         if tileset is not None:
-            selection = self.draw_tiles(obj, tileset, world, lift, camera_map, view, window, view_projection, linear,
-                                        width, height, fog, target, drone_view)
-            if selection.complete:
+            shown = self.draw_tiles(obj, tileset, world, lift, camera_map, view, window, view_projection, linear,
+                                    width, height, fog, target, drone_view)
+            if shown.complete:
                 gpu.state.depth_mask_set(False)
                 gpu.state.depth_test_set('NONE')
                 return
-        motif = motif_of(world.layout, setting(obj, "motif"))
+        motif = motif_of(obj)
         planet = planet_of(obj)
         handoff = float(setting(obj, "planet_handoff"))
         plan, levels = self.plan_for(obj, world, motif, camera, pixel_angle, clip_end, planet, handoff)
@@ -2726,9 +1676,9 @@ class Floor:
         if planet is not None:
             # The tiles of the planet the view shows, loaded as far as this draw's budget goes (planet.Planet.update())
             bias = float(setting(obj, "planet_level_bias"))
-            needed = self.planet_tiles(obj, planet, plan, camera, ray_matrix, pixel_size, bias)
+            needed = self.planet_tiles(obj, planet, world, plan, camera, ray_matrix, pixel_size, bias)
             planet.update(keeper(), needed)
-            planet_rows = planet.uniforms(plan.on_planet, world.n, bias)
+            planet_rows = planet.tiles.rows(plan.on_planet, world.n, bias)
         sun = next((o for o in scene.objects if o.type == 'LIGHT' and o.data.type == 'SUN'), None)
         sun_world = np.array(sun.matrix_world.to_3x3(), dtype=np.float64)[:, 2] if sun else np.array((0.35, -0.45, 0.82))
         sun_map = inverse @ sun_world
@@ -2736,9 +1686,9 @@ class Floor:
         tiles_width, tiles_height = -(-low_width // TILE), -(-low_height // TILE)
         self.values = values_buffer(plan, camera, ray_matrix, linear, view_projection, pixel_size, fog, sun_map,
                                     (low_width, low_height, tiles_width, tiles_height),
-                                    planet_rows, behind=selection is not None)
+                                    planet_rows, behind=tileset is not None)
         planet_textures = self.planet_textures(planet)
-        main_shader, composite_shader, low_shader, tile_shader = self.shaders_for(motif)
+        main_shader, composite_shader, low_shader, tile_shader = self.shaders_for(world.layout, motif)
         # The tile pass first (tileMain()), then the sphere at full resolution, or at a lower one and scaled up
         tiles = self.offscreen((tiles_width, tiles_height, 'RGBA32F'))
         low = self.offscreen((low_width, low_height, 'RGBA16F')) if resolution < 1.0 else None
@@ -2766,11 +1716,11 @@ class Floor:
     def draw_tiles(self, obj, tileset, world, lift, camera, view, window, view_projection, world_from_map, width,
                    height, fog, target, drone_view=True):
         """The 3D tiles in view, into the view's framebuffer (target()), depth tested and written: the tileset's loads
-        taken in (within its budget), its selection for this view made or reused (tiles3d.Tileset.selection()) and
-        drawn, from the camera's place in meters (camera: map units from the map's origin). Returns the selection.
-        The drone's view (drone_view) also selects the ground around the drone, in view or not (tiles3d.AROUND), and
-        its selection is the one the ground is measured in (ground_height(), surface_distance()): with any view's, a
-        second viewport's tiles, for another camera somewhere else, were the drone's ground every other draw."""
+        taken in (within its budget), its selection for this view made or reused (tiles3d.Tileset.select()) and
+        drawn, from the camera's place in meters (camera: map units from the map's origin). Returns what's shown.
+        The drone's view (drone_view) also selects the ground around the drone, in view or not, and its selection is
+        the one the ground is measured in (ground_of()): with any view's, a second viewport's tiles, for another camera
+        somewhere else, were the drone's ground every other draw."""
         import gpu
         s = map_scale(world)
         camera_m = origin_meters(world, lift) + camera / s
@@ -2781,50 +1731,36 @@ class Floor:
         # over its distance
         K = 0.5 * window[1][1] * height
         tileset.take_results()
-        name = (obj.name, width, height)
-        last = tileset.selection_cache.get(name)
         around = 0.0
         if drone_view:
             # The drone's distance to the ground: the flight's own last measure (the floor's, each tick), else made
-            measured = _nearest.get(obj.name)
-            if measured is not None and time.perf_counter() - measured[1] < NEAREST_FRESH:
-                around = measured[3]
-            else:
-                d = surface_distance(obj, world, camera, tileset)
-                around = max(d, 0.0) / s if d is not None else 0.0
-        # How far the view may move before it's selected for again: a share of the drone's distance to the ground, or
-        # for another view, of its distance to its nearest tile
-        nearest = around if around > 0.0 else tileset.nearest(last, camera_m) if last is not None else 1.0
-        selection = tileset.selection(name, camera_m, forward, planes, K, float(setting(obj, "tiles_error")), nearest,
-                                      around, bool(setting(obj, "tiles_motion")))
-        if drone_view:
-            tileset.last_draw = selection.ground
-            tileset.last_fallbacks = selection.ground_fallbacks
-            tileset.last_holes = selection.ground_holes
-        tileset.last_shown = selection.shown
+            ground = ground_of(obj)
+            around = ground.measured()
+            if around is None:
+                around = max(ground.distance(tileset.core, camera_m) or 0.0, 0.0)
+        shown = tileset.select(f"{obj.name} {width}x{height}", camera_m, forward, planes, K,
+                               float(setting(obj, "tiles_error")), drone_view, around,
+                               bool(setting(obj, "tiles_motion")))
         values = tiles3d.frame_values(view_projection, world_from_map, fog)
         with target():
             gpu.state.depth_test_set('LESS_EQUAL')
             gpu.state.depth_mask_set(True)
             gpu.state.face_culling_set('NONE')
-            tileset.draw(selection.draw, camera_m, s, values, selection.fallbacks)
-        tileset.start_selections()
-        return selection
+            tileset.draw(shown, camera_m, s, values)
+        return shown
 
-    def planet_tiles(self, obj, planet, plan, camera, ray_matrix, pixel_size, bias):
-        """The planet's tiles in view (planet.view_tiles(), about a millisecond), worked out again once the camera has
-        moved VIEW_MOVE of its height or turned about VIEW_TURN radians, or the world changed"""
+    def planet_tiles(self, obj, planet, world, plan, camera, ray_matrix, pixel_size, bias):
+        """The planet's tiles in view (the core's PlanetTiles.view(), about a millisecond), worked out again once the
+        camera has moved VIEW_MOVE of its height or turned about VIEW_TURN radians, or the world changed"""
         if not plan.on_planet:
             return []
-        world = plan.world
         key = (world.text(), planet.pyramid.folder, bias, tuple(pixel_size))
         last = self.planet_views.get(obj.name)
         if (last is not None and last[0] == key
                 and np.max(np.abs(camera - last[1])) < VIEW_MOVE * max(plan.height, 1e-300)
                 and np.max(np.abs(ray_matrix - last[2])) < VIEW_TURN * np.max(np.abs(ray_matrix))):
             return last[3]
-        needed = planets.view_tiles(planet.pyramid, camera, plan.normal, world.kappa, world.rho, world.n,
-                                    ray_matrix, pixel_size, bias)
+        needed = planet.tiles.view(world, camera, ray_matrix.T, pixel_size, bias)
         self.planet_views[obj.name] = (key, np.array(camera), np.array(ray_matrix), needed)
         return needed
 
@@ -2868,7 +1804,7 @@ class Floor:
         tileset = tiles_of(obj)
         if tileset is not None:
             # The attribution the tiles' terms require, always (under the info line)
-            tiles3d.draw_attribution(tileset, tileset.last_shown, ui_scale)
+            tiles3d.draw_attribution(tileset, ui_scale)
         if not setting(obj, "show_info"):
             return
         plan = self.plans.get(obj.name)
@@ -2876,16 +1812,18 @@ class Floor:
             return
         if plan is not None:
             plan = plan[1]
-            world = plan.world
-            text = (f"Sphere  N 2^{world.n}  levels {plan.levels[0] if plan.levels else '-'}..{plan.levels[-1] if plan.levels else '-'}"
+            levels = f"{plan.levels[0]}..{plan.levels[-1]}" if plan.levels else "-..-"
+            text = (f"Sphere  N 2^{world_of(obj).n}  levels {levels}"
                     f"  height {plan.height:.4g}  plan {self.plan_ms:.1f} ms")
         else:
             text = f"Sphere  N 2^{world_of(obj).n}"
         p = planet_of(obj)
         if p is not None and plan is not None:
-            text += f"  planet {'under' if plan.on_planet else 'covered'}, {p.loads} tiles loaded, {p.missing} to load"
+            text += (f"  planet {'under' if plan.on_planet else 'covered'}, {p.tiles.loads} tiles loaded, "
+                     f"{p.missing} to load")
         if tileset is not None:
-            text += f"  3D {len(tileset.last_shown)} drawn, {tileset.info()}, lift {lift_of(obj) * tiles3d.RADIUS:.0f} m"
+            drawn = tileset.last_shown.count if tileset.last_shown is not None else 0
+            text += f"  3D {drawn} drawn, {tileset.core.info()}, lift {lift_of(obj) * tiles3d.RADIUS:.0f} m"
         blf.size(0, 13)
         blf.color(0, 1.0, 1.0, 1.0, 0.85)
         blf.position(0, 12, 32 if tileset is None else 34.0 * ui_scale, 0)
@@ -2946,9 +1884,6 @@ def forget(_dummy=None):
     _worlds.clear()
     _to_map.clear()
     _grounds.clear()
-    _ground_last.clear()
-    _nearest.clear()
-    _bases.clear()
     _floor = None
     planets.forget()
 

@@ -2237,9 +2237,11 @@ def add_push_drivers(obj):
     flight = sys.modules.get(__package__ + ".flight")
     camera = getattr(flight, "drone_camera", None) or bpy.data.objects.get("Drone_Camera")
     empty = obj.parent
-    for key, value in (("sub_push", 0.0), ("sub_bx", 0.0), ("sub_by", 0.0), ("sub_bz", 0.0), ("sub_bs", 1.0)):
+    # Where it stands now: a new map's floor is placed before it's first pushed, and isn't placed again until the map's
+    # origin moves
+    for key, value in zip(("sub_push", "sub_bx", "sub_by", "sub_bz", "sub_bs"), (0.0, *obj.location, obj.scale[0])):
         if key not in obj:
-            obj[key] = value
+            obj[key] = float(value)
 
     def prop(driver, name, key):
         variable = driver.variables.new()
