@@ -130,9 +130,11 @@ the user has flown this one (the engine repo's TODO.md, 6c). It needs a Blender 
   parented drones, Ground, a moving target, the camera's limits, Wrap, altitude), its map dives (when named), those
   recorded (`darb_record sphere_record mandelbrot_record`), those with Wrap on (`sphere_wrapped plane_wrapped`, ranges
   no dive leaves: each line exactly its dive's without), those that end in orbit or zoom held (`plane_orbit plane_zoom
-  sphere_orbit`: both flights hold their height), and `plane_ride` (a drone at its Max Scale on a turning carrier: no
-  loops). A recording must say `REPLAY exact` and its TIMELINE about 0. The `plane_` ones need
-  `tools/make_test_maps.py`'s endless plane, and `sphere_orbit` its sphere (some 80 levels deep in 9 s).
+  sphere_orbit`: both flights hold their height), `torus_orbit` (Tidal Lock on with its Mesh off, orbit held some 50
+  levels down: the view's turn changes by under 2 degrees from one frame to the next, 19 when it jumped), and
+  `plane_ride` (a drone at its Max Scale on a turning carrier: no loops). A recording must say `REPLAY exact` and its
+  TIMELINE about 0. The `plane_` ones need `tools/make_test_maps.py`'s endless plane, and `sphere_orbit` its sphere
+  (some 80 levels deep in 9 s).
   Known: `scale_up_moved_stale` about 9.75%; `lens_clip_bounded` 10.7% (the clip); `gems_dive` ends a loop apart; the
   core applies a clicked config's new scale limits one tick earlier than the add-on; 3 m from a surface at 24 fps, a
   dive is 10% apart (the add-on's auto scale is a frame late). The add-on's own flight, not the core's: `ground` flies

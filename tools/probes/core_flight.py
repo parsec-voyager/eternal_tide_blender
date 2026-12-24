@@ -66,7 +66,7 @@ def frame(t, frame_count, m, scene):
         "t": round(t, 6), "frame": frame_count,
         "location": list(matrix.translation + Vector(scene.drone_rig.world_offset)),
         "scale": m.drone_obj.matrix_world.to_scale().z, "clip": [camera.data.clip_start, camera.data.clip_end],
-        "camera_scale": camera.scale.z,
+        "camera_scale": camera.scale.z, "view": list(matrix.to_3x3().normalized().to_quaternion()),
         "selected": m.selected_obj.name if m.selected_obj_bool and hasattr(m.selected_obj, "name") else "",
         "readouts": dict(m.hud.lines),
     }

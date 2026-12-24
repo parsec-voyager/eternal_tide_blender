@@ -113,6 +113,17 @@ for _name, (_dive, _end, _held, _turned) in TURNED.items():
         dict(MAPS[_dive][1]["sticks"][0], **_rest), *MAPS[_dive][1]["sticks"][1:], {"t": _end, "throttle": 0.6},
         {"t": _end + 0.5, "throttle": 0.0}, dict(_rest, t=_end + 2.0),
         dict({_key: 0.5 for _key in _rest}, t=_end + 2.1)]))
+# A dive on the torus from 3 units off, tidal lock on with its Mesh off once the map is clicked: it keeps the way to the
+# map's center, however far that is (tools/probes/settings_change.py), and doesn't turn the view when the center passes
+# out of zoom's and orbit's reach (some 40 levels down, at 8 s), nor when orbit is held from 11 s on and let go again
+MAPS["torus_orbit"] = (MAPS["darb_dive"][0], {
+    "start": dict(MAPS["darb_dive"][1]["start"], location=[0.0, -62.3, 10.8], scale=1.0), "duration": 13.0,
+    "settings": {"auto_brake": True},
+    "sticks": [{"t": 0.0, "throttle": 0.0, "click": 0, "orbit": 0.0, "yaw": 0.0}, {"t": 0.02, "click": 1},
+               {"t": 0.5, "throttle": 0.0}, {"t": 1.0, "throttle": 1.0}, {"t": 9.0, "throttle": 1.0},
+               {"t": 9.5, "throttle": 0.0}, {"t": 11.0, "orbit": 0.0, "yaw": 0.0},
+               {"t": 11.2, "orbit": 0.5, "yaw": 0.5}, {"t": 12.3, "orbit": 0.5, "yaw": 0.5},
+               {"t": 12.5, "orbit": 0.0, "yaw": 0.0}]})
 # Recorded scenarios flown again with Camera Tilt changed from 90 to 60 degrees halfway (tools/probes/tilt_change.py),
 # name: (the scenario, its duration, its sticks in place of its own or None, more probes). Orbiting about the drone's
 # axes (the camera's), the yaw stick turns the drone about the camera's Z, which the tilt turns: a flight by the core
@@ -153,6 +164,7 @@ RIDE = lambda carrier, **more: dict({"probes": ("parented",), "env": {"CARRIER":
                                      "duration": 3.0}, **more)
 # (Wrap turned on once the flight's click is made, its config having turned it off: tools/probes/settings_change.py)
 WRAP = {"SETTINGS": json.dumps({"wrap": True, "wrap_custom_pivot": False})}
+TIDAL = {"SETTINGS": json.dumps({"tidal_lock": True, "tidal_lock_mesh": False})}
 WIDE_WRAP = {"SETTINGS": json.dumps({"wrap": True, "wrap_custom_pivot": False, "wrap_split_axes": False,
                                      "wrap_range": [-1000.0, 1000.0]})}
 PHYSICS = lambda **physics: {"DRONE_PHYSICS": json.dumps(physics)}
@@ -322,6 +334,15 @@ def map_compare(a, b):
     return height, depth, len(frames), jumps(a), jumps(b)
 
 
+def view_jerk(log):
+    """A log's worst change of how much its view turns from one frame to the next (degrees): a jump of the view, where a
+    steady turn, however fast, is 0"""
+    views = [f["view"] for f in log["frames"]]
+    turns = [2.0 * math.degrees(math.acos(min(1.0, abs(sum(x * y for x, y in zip(p, q))))))
+             for p, q in zip(views, views[1:])]
+    return max((abs(y - x) for x, y in zip(turns, turns[1:])), default=0.0)
+
+
 def mandelbrot_compare(a, b):
     """Over a Mandelbrot floor, where each log's drone is in the set from one frame to the next: (the worst move of the
     c under the camera, in drone scales, and the worst change of the zoom, log2), for a then b, or None without a
@@ -363,8 +384,9 @@ def fly_map(name, path, plan, work, baseline):
     plan_path = os.path.join(work, name + ".json")
     with open(plan_path, "w") as f:
         json.dump(plan, f)
-    probes = ("replay_exact",) if name in RECORDED else ("settings_change",) if name in WRAPPED else ()
-    env = WIDE_WRAP if name in WRAPPED else None
+    settings = WIDE_WRAP if name in WRAPPED else TIDAL if name == "torus_orbit" else None
+    probes = ("replay_exact",) if name in RECORDED else ("settings_change",) if settings else ()
+    env = settings
     if name in RIDDEN:
         probes, env = ("parented",), {"CARRIER": "turn"}
     addon = fly(REPO, scene, plan_path, os.path.join(work, name + "_addon"), False, probes, env)
@@ -377,7 +399,8 @@ def fly_map(name, path, plan, work, baseline):
     line = (f"CHECK {name}: modes {addon['mode']}/{core['mode']}, {frames} frames on the map; core against add-on: "
             f"height {height:.2%}, depth {depth:.3g} (log2); end height {end_a.get('height', 0):.4g}/"
             f"{end_c.get('height', 0):.4g} drone scales, depth {end_a.get('depth', 0):.4g}/{end_c.get('depth', 0):.4g}; "
-            f"worst frame to frame, add-on/core: height {jump_a:.2%}/{jump_c:.2%}, depth {step_a:.3g}/{step_c:.3g}; "
+            f"worst frame to frame, add-on/core: height {jump_a:.2%}/{jump_c:.2%}, depth {step_a:.3g}/{step_c:.3g}, "
+            f"the view's turn {view_jerk(addon):.2g}/{view_jerk(core):.2g} degrees; "
             f"rig against the core's pose: place {core['worst_place']:.1e}, turn {core['worst_turn']:.1e}; loops "
             f"{len(loops(addon))}/{len(loops(core))}; ms a frame, ticks + frame step, median "
             f"{addon['tick_ms']}/{core['tick_ms']}")
