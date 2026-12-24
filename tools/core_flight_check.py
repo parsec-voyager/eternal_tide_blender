@@ -7,7 +7,10 @@ add-on's physics steps a frame at a time (1/60 s), the core's a tick at a time (
 also checks the rig Blender draws shows the core's pose. Some are flown again with Camera Tilt changed mid-flight
 (TILTED: tools/probes/tilt_change.py), the core's flight to follow it as the add-on's does, and some flown longer
 with other settings (LONGER: the scale held at its least without a loop), and some with the world moved off its first
-coordinates before the flight (MOVED).
+coordinates before the flight (MOVED). And the flights the core left to the add-on, or flew without some of what it
+does, until 22 December 2026 (MORE): recorded inputs (each replayed after it: tools/probes/replay_exact.py), a parented
+drone (tools/probes/parented.py), the ground, an object that moves over the drone, the Camera control's limits, Scale
+Camera off, and Wrap and the altitude with nothing selected.
 
 With --baseline <repo>, the add-on's flight is also flown by another checkout's add-on (the commit before, say) and
 compared to this one's with the switch off: they must match exactly.
@@ -36,12 +39,14 @@ import shutil
 import subprocess
 from fractions import Fraction
 
-BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
+# (Another machine's by the environment: a cloud session's bpy module behind a script that takes Blender's arguments)
+BLENDER = os.environ.get("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CORE = os.path.expanduser("~/workspaces/eternal_tide")
-SCENE = os.path.expanduser("~/blender_tests/features_vectors/features.blend")
+CORE = os.environ.get("CORE_REPO", os.path.expanduser("~/workspaces/eternal_tide"))
+SCENE = os.environ.get("FEATURES_SCENE", os.path.expanduser("~/blender_tests/features_vectors/features.blend"))
 TARGET = (0.0, 60.0, 0.0)
-TESTS = os.path.expanduser("~/blender_tests")
+# (Or a folder of tools/make_test_maps.py's, where there are none)
+TESTS = os.environ.get("TEST_MAPS", os.path.expanduser("~/blender_tests"))
 # A dive (the core repo's core_shadow_all.py's): the click held from just after the start, the throttle eased in from
 # half a second to 1.5 s
 DIVE = lambda throttle: [{"t": 0.0, "throttle": 0.0, "click": 0}, {"t": 0.02, "click": 1}, {"t": 0.5, "throttle": 0.0},
@@ -55,6 +60,9 @@ MAPS = {
                   {"start": {"click_select": "DarbTorus", "look_at": [0.0, -60.0859430858067, 8.782375786985668],
                              "track": True}, "duration": 20.0, "sticks": DIVE(1.0)}),
     "sphere_dive": (f"{TESTS}/sphere/sphere_cube.blend", SPHERE),
+    "plane_dive": (f"{TESTS}/plane/endless_plane.blend",
+                   {"start": {"click_select": "EndlessPlane", "look_at": [0.0, 0.0, 0.0], "track": True},
+                    "duration": 8.0, "sticks": DIVE(0.6)}),
     "earth_dive": (f"{TESTS}/sphere/earth/earth.blend", SPHERE),
     "gems_dive": (f"{TESTS}/gem_galaxy/gem_galaxy.blend", f"{TESTS}/gem_galaxy/flights/gems_dive.json"),
     # A Mandelbrot floor: its config's auto scale to the mesh, loops by 2 about the point below, the floor's mapping
@@ -70,6 +78,29 @@ MAPS = {
     # floor hook) never comes into it; measured to the sphere at the valley level it starts with (tiles_base)
     "google_earth_dive": (f"{TESTS}/sphere/earth/google_earth.blend", dict(SPHERE, duration=8.0)),
 }
+# The same dives recorded (Record), each replayed after it (tools/probes/replay_exact.py): a map's loop moves the drone
+# and then updates the scene, which reads a recorded Drone back from its keys. Keyed only at the frame's end, the drone
+# was back where it was before each loop: 20,000 units out in 8 s on a sphere map. (The add-on's own flight keys it at
+# the end of a tick: its recordings of a dive have the camera tens of drone scales off for a frame at the loops.)
+RECORDED = {"darb_record": "darb_dive", "sphere_record": "sphere_dive", "mandelbrot_record": "mandelbrot_dive"}
+for _name, _dive in RECORDED.items():
+    MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=8.0, other_settings={"record": True}))
+# The same dives with Wrap turned on once the map is clicked, whose config turns it off (tools/probes/
+# settings_change.py), and no Pivot: its ranges are about the map's object, the anchor's point, near the drone. The core
+# measured them from the map's center, as far off as the map is deep: a sphere's dive jumped about and got a tenth as
+# deep, and over the endless plane, 200 levels deep, the camera was at NaN. The ranges are wide enough for every dive
+# (WIDE_WRAP), so about the right pivot nothing wraps and each flight's line is its plain dive's: at the add-on's 10
+# units, a drone 23 units off a globe wrapped at every loop, into the globe or past it, and a flight by the add-on and
+# one by the core soon had nothing in common.
+WRAPPED = {"sphere_wrapped": "sphere_dive", "plane_wrapped": "plane_dive"}
+for _name, _dive in WRAPPED.items():
+    MAPS[_name] = MAPS[_dive]
+# A drone at rest at the most its scale may be, on a carrier that turns over a looping map: its scale comes back from the
+# carrier's space a rounding over the most, and flown by the core it looped up and down for that (6 times in 2 s)
+RIDDEN = {"plane_ride": "plane_dive"}
+for _name, _dive in RIDDEN.items():
+    MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=2.0, start=dict(MAPS[_dive][1]["start"], scale=1.0),
+                                        sticks=[{"t": 0.0, "click": 0}, {"t": 0.02, "click": 1}]))
 # Recorded scenarios flown again with Camera Tilt changed from 90 to 60 degrees halfway (tools/probes/tilt_change.py),
 # name: (the scenario, its duration, its sticks in place of its own or None, more probes). Orbiting about the drone's
 # axes (the camera's), the yaw stick turns the drone about the camera's Z, which the tilt turns: a flight by the core
@@ -96,6 +127,88 @@ MOVED = {"scale_up_moved": ("scale_up", "world_moved"), "auto_scale_moved": ("au
          "scale_up_moved_stale": ("scale_up", "world_moved_stale")}
 
 
+# A click on nothing the harness can select (the drone itself): nothing selected
+NOTHING = {"start": {"location": [0.0, 0.0, 3.0], "look_at": [0.0, 60.0, 20.0], "scale": 1.0, "click_select": "Drone"}}
+FAR = {"location": [1000.0, 0.0, 0.0], "look_at": [0.0, 60.0, 0.0], "scale": 0.01, "click_select": "Target"}
+TURNS = [{"t": 0.0, "throttle": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0}, {"t": 0.3, "throttle": 0.6},
+         {"t": 0.8, "pitch": 0.0}, {"t": 1.0, "pitch": 0.3}, {"t": 1.8, "pitch": -0.2, "yaw": 0.0},
+         {"t": 2.4, "yaw": 0.5, "roll": 0.0}, {"t": 3.0, "roll": 0.6}, {"t": 4.0, "throttle": -0.5}]
+RECORD = {"other_settings": {"record": True}}
+CREEP = {"start": FAR, "sticks": CLICK + [{"t": 0.0, "yaw": 0.0}, {"t": 0.1, "yaw": 0.3}]}
+ORIGIN = {"start": {"location": [0.0, 0.0, 0.0], "look_at": [0.0, 60.0, 0.0], "scale": 5e-4, "click_select": "Target"},
+          "settings": {"keep_drone_at_origin": True}}
+RIDE = lambda carrier, **more: dict({"probes": ("parented",), "env": {"CARRIER": carrier}, "sticks": TURNS,
+                                     "duration": 3.0}, **more)
+# (Wrap turned on once the flight's click is made, its config having turned it off: tools/probes/settings_change.py)
+WRAP = {"SETTINGS": json.dumps({"wrap": True, "wrap_custom_pivot": False})}
+WIDE_WRAP = {"SETTINGS": json.dumps({"wrap": True, "wrap_custom_pivot": False, "wrap_split_axes": False,
+                                     "wrap_range": [-1000.0, 1000.0]})}
+PHYSICS = lambda **physics: {"DRONE_PHYSICS": json.dumps(physics)}
+# Flights of their own, name: their plan (settings, sticks, duration, other_settings, start: START's unless given), the
+# control_axes they map, probes, and what the probes read from the environment
+MORE = {
+    "record_turns": dict(RECORD, sticks=TURNS, duration=4.0, probes=("replay_exact",)),
+    "record_auto_scale": dict(RECORD, settings={"auto_scale": True, "auto_scale_mesh": True,
+                                                "auto_scale_max_at_start": False},
+                              sticks=CLICK + TURNS[:-2] + [{"t": 0.0, "scale": 0.0}, {"t": 1.8, "scale": 0.0},
+                                                           {"t": 2.4, "scale": 0.6}, {"t": 4.0, "throttle": -0.5}],
+                              duration=4.0, probes=("replay_exact",)),
+    # Looping, orbiting and tidally locked, far enough for a recenter (500 drone units) and for Keep Drone at Origin.
+    # The add-on's own flight, recording, forgets a loop's move of the drone in the same frame and loops again in the
+    # next, with the clip planes scaled twice: they stay 4 times too far out, and the timeline has a frame out of
+    # place.
+    "record_loops": dict(RECORD, settings={"keep_drone_at_origin": True, "tidal_lock": True, "loop": True,
+                                           "loop_factor": 4.0, "min_scale": 0.5, "max_scale": 2.0},
+                         sticks=CLICK + [{"t": 0.0, "throttle": 0.0, "orbit": 0.0, "yaw": 0.0, "scale": 0.0},
+                                         {"t": 0.3, "throttle": -0.9}, {"t": 0.5, "scale": -0.9, "orbit": 0.0},
+                                         {"t": 0.6, "yaw": 0.2, "orbit": 1.0}], duration=3.0, probes=("replay_exact",)),
+    # Angle mode's leveling and limit, and gravity toward the selected object
+    "record_angle": dict(RECORD, settings={"flight_mode": "ANGLE", "keep_drone_at_origin": True},
+                         sticks=CLICK + [{"t": 0.0, "throttle": 0.0, "pitch": 0.0, "roll": 0.0},
+                                         {"t": 0.3, "throttle": 0.9, "pitch": 0.7}, {"t": 1.5, "pitch": 0.7},
+                                         {"t": 1.7, "pitch": -0.4, "roll": 0.8}, {"t": 3.0, "roll": 0.6}],
+                         duration=3.0, probes=("replay_exact", "drone_physics"), env=PHYSICS(gravity=-9.81)),
+    "parented_moves": RIDE("move"), "parented_grows": RIDE("grow"), "parented_vertex": RIDE("vertex"),
+    "parented_bone": RIDE("bone"),
+    "parented_still": RIDE("still"), "parented_let_go": RIDE("let_go"),
+    # Auto scale by the ride, as by the flight
+    "parented_auto_scale": RIDE("move", settings={"auto_scale": True, "auto_scale_max_at_start": False}, sticks=CLICK),
+    # The scale's limits, of the drone's own scale in its parent's space, half the world's size (0.25 at the least)
+    "parented_limits": RIDE("still", settings={"min_scale": 0.5, "max_scale": 2.0},
+                            sticks=CLICK + [{"t": 0.0, "scale": 0.0}, {"t": 0.05, "scale": -1.0}]),
+    # Turning on the spot a thousand units out, on a carrier that creeps 0.12 units: each frame's move is some float
+    # roundings there, taken for none, and the core's drone was left behind by all of it (its place is then 0.12 apart)
+    "parented_slow": RIDE("slow", **CREEP), "parented_slow_bone": RIDE("slow_bone", **CREEP),
+    # Keep Drone at Origin moves the world, the carrier with it, a few times under the drone: no ride
+    "parented_origin": RIDE("move", **ORIGIN), "parented_origin_bone": RIDE("bone", **ORIGIN),
+    # At the most its scale may be, twice the world's in its parent's space: a rounding over it, the core looped at once
+    "parented_at_limit": RIDE("still", settings={"loop": True, "loop_factor": 4.0, "min_scale": 0.25, "max_scale": 2.0},
+                              sticks=CLICK),
+    "parented_record": RIDE("grow", probes=("parented", "replay_exact"), **RECORD),
+    # The world's floor (Ground Height), flown into. The add-on's own flight compares it with the Drone object's own Z,
+    # world Y on the drone Add Drone builds: it goes through.
+    "ground": {"start": {"location": [0.0, 0.0, 3.0], "look_at": [0.0, 1.0, -12.0], "scale": 1.0}, "duration": 3.0,
+               "sticks": [{"t": 0.0, "throttle": 0.0}, {"t": 0.3, "throttle": 0.5}], "probes": ("drone_physics",),
+               "env": PHYSICS(ground=True, ground_height=1.0)},
+    # Stop at surface on a mesh that does the moving
+    "target_moves": {"settings": {"auto_scale": True, "auto_scale_mesh": True, "auto_scale_max_at_start": False},
+                     "sticks": CLICK + [{"t": 0.0, "throttle": 0.0}, {"t": 0.3, "throttle": 0.5}], "duration": 1.4,
+                     "probes": ("target_moves",)},
+    "camera_limits": {"settings": {"min_scale": 0.1, "max_scale": 2.0}, "duration": 10.0,
+                      "sticks": [{"t": 0.0, "camera": 0.0}, {"t": 0.05, "camera": -1.0}, {"t": 4.5, "camera": -1.0},
+                                 {"t": 4.6, "camera": 1.0}], "axes": {"camera": "7", "lens_clip": "none"}},
+    "scale_camera_off": {"settings": {"scale_camera": False}, "duration": 1.0,
+                         "sticks": CLICK + [{"t": 0.0, "scale": 0.0}, {"t": 0.05, "scale": 0.8}]},
+    # Wrap with nothing selected, the world moved: about the world's first origin, so every place of a flight (they're
+    # in its coordinates) is within 10 of it, but for a frame's flight. (A wrap a frame apart puts the two flights a
+    # range apart there.)
+    "wrap_nothing": dict(NOTHING, sticks=CLICK + [{"t": 0.1, "throttle": 0.0}, {"t": 0.2, "throttle": 1.0}],
+                         duration=4.0, probes=("world_moved", "settings_change"), env=WRAP),
+    "altitude_moved": dict(NOTHING, sticks=CLICK + [{"t": 0.1, "throttle": 0.0}, {"t": 0.2, "throttle": 0.5}],
+                           duration=2.0, probes=("world_moved",)),
+}
+
+
 def scenarios():
     """The core repo's recorded scenarios and their starts (record_reference_features.py, read, not run)"""
     path = os.path.join(CORE, "tools", "record_reference_features.py")
@@ -105,11 +218,12 @@ def scenarios():
     return module.SCENARIOS, module.START, module.STARTS
 
 
-def fly(repo, scene, plan, out, core, probes=()):
-    """One flight through repo's harness and add-on, with more probes (tools/probes/) after the core_flight one; the
-    probe's log, or None (with the output's tail printed)"""
+def fly(repo, scene, plan, out, core, probes=(), more_env=None):
+    """One flight through repo's harness and add-on, with more probes (tools/probes/) after the core_flight one, and
+    what they read from the environment; the probe's log, or None (with the output's tail printed)"""
     # (a key that isn't one: headless, no tile streams, but an Earth of 3D tiles never asks Google with the real one)
-    env = dict(os.environ, CORE_FLIGHT="1" if core else "0", GOOGLE_MAPS_API_KEY="no-key-in-tests")
+    env = dict(os.environ, CORE_FLIGHT="1" if core else "0", GOOGLE_MAPS_API_KEY="no-key-in-tests",
+               **(more_env or {}))
     probe_args = []
     for name in ("core_flight",) + tuple(probes):
         probe_args += ["--probe", os.path.join(REPO, "tools", "probes", name + ".py")]
@@ -124,6 +238,7 @@ def fly(repo, scene, plan, out, core, probes=()):
         log = json.load(f)
     log["events"] = [line[6:] for line in run.stdout.splitlines() if line.startswith("EVENT")]
     log["tilt"] = next((line[5:] for line in run.stdout.splitlines() if line.startswith("TILT")), None)
+    log["replay"] = "; ".join(line for line in run.stdout.splitlines() if line.startswith(("REPLAY", "TIMELINE")))
     timing = [line.split() for line in run.stdout.splitlines() if line.startswith("TIMING")]
     # The main thread's ms a frame: its ticks' (the add-on's features), and its frame step's (the add-on's physics, or
     # the core's frame), medians
@@ -140,9 +255,9 @@ def loops(log):
 
 def compare(a, b, step=False):
     """How far two logs' flights part, frame by frame: (worst place in world units, worst place as a share of the
-    distance to the target, worst scale ratio - 1, worst clip ratio - 1, frames compared). With step, b's core's last
-    step in place of the pose it showed. Not on the frames between a loop of one and the same loop of the other (a
-    frame apart: the steps' timing), where the two are a loop's factor apart."""
+    distance to the target, worst scale ratio - 1, worst clip ratio - 1, frames compared; other(): the rest). With
+    step, b's core's last step in place of the pose it showed. Not on the frames between a loop of one and the same
+    loop of the other (a frame apart: the steps' timing), where the two are a loop's factor apart."""
     worst = [0.0, 0.0, 0.0, 0.0]
     apart = set()
     for p, q in zip(loops(a), loops(b)):
@@ -157,6 +272,26 @@ def compare(a, b, step=False):
         clip = max(abs(p / q - 1.0) for p, q in zip(x["clip"], y["clip"]))
         worst = [max(w, v) for w, v in zip(worst, (place, place / away, scale, clip))]
     return (*worst, len(frames))
+
+
+def other(a, b):
+    """What compare() leaves out of two logs' flights: the worst ratio - 1 of the camera's own scale, and the readouts
+    each ended with"""
+    camera = max(abs(x["camera_scale"] / y["camera_scale"] - 1.0) for x, y in zip(a["frames"], b["frames"]))
+    ends = " / ".join(", ".join(log["frames"][-1]["readouts"].values()) for log in (a, b))
+    return f"camera's own scale {camera:.2%}; readouts at the end {ends}"
+
+
+def span(log):
+    """The least and most of a flight's places along each axis (world units)"""
+    axes = zip(*(frame["location"] for frame in log["frames"][20:]))
+    return ", ".join(f"{min(axis):.1f} to {max(axis):.1f}" for axis in axes)
+
+
+def replayed(addon, core):
+    """What tools/probes/replay_exact.py said of each flight's recording, if they were recorded"""
+    return "".join(f"; replayed, {whose}: {log['replay']}" for whose, log in (("add-on", addon), ("core", core))
+                   if log["replay"])
 
 
 def map_compare(a, b):
@@ -211,8 +346,12 @@ def fly_map(name, path, plan, work, baseline):
     plan_path = os.path.join(work, name + ".json")
     with open(plan_path, "w") as f:
         json.dump(plan, f)
-    addon = fly(REPO, scene, plan_path, os.path.join(work, name + "_addon"), False)
-    core = fly(REPO, scene, plan_path, os.path.join(work, name + "_core"), True)
+    probes = ("replay_exact",) if name in RECORDED else ("settings_change",) if name in WRAPPED else ()
+    env = WIDE_WRAP if name in WRAPPED else None
+    if name in RIDDEN:
+        probes, env = ("parented",), {"CARRIER": "turn"}
+    addon = fly(REPO, scene, plan_path, os.path.join(work, name + "_addon"), False, probes, env)
+    core = fly(REPO, scene, plan_path, os.path.join(work, name + "_core"), True, probes, env)
     if addon is None or core is None:
         print(f"CHECK {name}: a flight failed")
         return None
@@ -230,8 +369,10 @@ def fly_map(name, path, plan, work, baseline):
         line += (f"; in the Mandelbrot set, worst frame to frame, add-on/core: c below moved {in_set[0]:.3g}/"
                  f"{in_set[2]:.3g} drone scales, zoom {in_set[1]:.3g}/{in_set[3]:.3g} (log2); end zoom "
                  f"{end_a.get('zoom', 0):.4g}/{end_c.get('zoom', 0):.4g}")
+    line += replayed(addon, core)
     if baseline:
-        before = fly(os.path.abspath(baseline), scene, plan_path, os.path.join(work, name + "_baseline"), False)
+        before = fly(os.path.abspath(baseline), scene, plan_path, os.path.join(work, name + "_baseline"), False, probes,
+                     env)
         same = before is not None and before["frames"] == addon["frames"]
         line += f"; switch off against the baseline: {'the same' if same else 'DIFFERENT'}"
     print(line, flush=True)
@@ -260,7 +401,10 @@ def main():
     runs += [(name, all_scenarios[base][:1] + (settings, all_scenarios[base][2], duration) + all_scenarios[base][4:], ())
              for name, (base, settings, duration) in LONGER.items()]
     runs += [(name, all_scenarios[base], (probe,)) for name, (base, probe) in MOVED.items()]
+    runs += [(name, (None, plan.get("settings", {}), plan["sticks"], plan["duration"], plan.get("axes", {})),
+              plan.get("probes", ())) for name, plan in MORE.items()]
     for name, (_description, settings, sticks, duration, axes), probes in runs:
+        more = MORE.get(name, {})
         if args.only and name not in args.only:
             continue
         scene = base
@@ -272,10 +416,11 @@ def main():
             subprocess.run([BLENDER, "-b", base, "--python-expr", expr], check=True, capture_output=True)
         plan = os.path.join(work, name + ".json")
         with open(plan, "w") as f:
-            json.dump({"start": starts.get(name, start), "settings": settings, "duration": duration,
-                       "sticks": sticks}, f)
-        addon = fly(REPO, scene, plan, os.path.join(work, name + "_addon"), False, probes)
-        core = fly(REPO, scene, plan, os.path.join(work, name + "_core"), True, probes)
+            json.dump({"start": more.get("start", starts.get(name, start)), "settings": settings, "duration": duration,
+                       "other_settings": more.get("other_settings", {}), "sticks": sticks}, f)
+        env = more.get("env")
+        addon = fly(REPO, scene, plan, os.path.join(work, name + "_addon"), False, probes, env)
+        core = fly(REPO, scene, plan, os.path.join(work, name + "_core"), True, probes, env)
         if addon is None or core is None:
             print(f"CHECK {name}: a flight failed")
             continue
@@ -291,9 +436,14 @@ def main():
                 f"{loops(core)}; ms a frame, ticks + frame step, median {addon['tick_ms']}/{core['tick_ms']}")
         if core["tilt"] is not None:
             line += f"; tilt, add-on/core: {addon['tilt']} / {core['tilt']}"
+        if name in MORE:
+            line += "; " + other(addon, core)
+        if env is WRAP:
+            line += f"; places, add-on/core: {span(addon)} / {span(core)}"
+        line += replayed(addon, core)
         if args.baseline:
             before = fly(os.path.abspath(args.baseline), scene, plan, os.path.join(work, name + "_baseline"), False,
-                         probes)
+                         probes, env)
             same = before is not None and before["frames"] == addon["frames"]
             line += f"; switch off against the baseline: {'the same' if same else 'DIFFERENT'}"
         print(line)

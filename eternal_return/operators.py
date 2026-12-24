@@ -54,8 +54,7 @@ class FlightOptions(bpy.types.PropertyGroup):
     core_flight: bpy.props.BoolProperty(
         name="Fly by the Core",
         description="Experimental: fly the drone by the Eternal Tide core's flight, the one the Godot host flies, "
-                    "instead of the add-on's own, from the next flight on. With Record on, or the Drone parented to "
-                    "another object, the drone flies by the add-on as before",
+                    "instead of the add-on's own, from the next flight on",
         default=False)
 
 
