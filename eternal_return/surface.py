@@ -33,7 +33,7 @@ What's drawn:
   again when the view reaches past it; loops and recenters only move and scale its object. Its faces have the mesh's
   colors (its face "Col" attribute) and the map's material.
 - the design of every level over it (surface_substitution.py)
-- the 3D parts, pillars and arches at every level (parts.py, the map's "parts" property).
+- the 3D parts, posts and beams at every level (parts.py, the map's "parts" property).
 The mesh itself, the map's source, isn't drawn: it's k^n times too big for float32 once the drone has dived.
 
 The map's object (an empty at the map's origin, its axes the mesh's, scaled uniformly) holds:

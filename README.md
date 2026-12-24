@@ -25,7 +25,7 @@ Record (in the Record panel) records a flight's inputs: the sticks, and everythi
 
 ### Tile Selected Object
 
-The Maps panel's Tile Selected Object turns any object into an endless map to fly into. The object's surface is covered in tiles, every tile splits into smaller tiles, and those split again, forever. Every level has a floor pattern on its tiles and open 3D frames standing on them: posts, beams and horseshoe arches. Dive at the surface and you keep shrinking into ever finer tiles without reaching it. The map loops, so the dive never ends.
+The Maps panel's Tile Selected Object turns any object into an endless map to fly into. The object's surface is covered in tiles, every tile splits into smaller tiles, and those split again, forever. Every level has a floor pattern on its tiles and open 3D frames standing on them: posts with beams between them. Dive at the surface and you keep shrinking into ever finer tiles without reaching it. The map loops, so the dive never ends.
 
 Its options:
 - **Tiles:**

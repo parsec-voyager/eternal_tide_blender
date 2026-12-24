@@ -1,5 +1,5 @@
 """Endless 3D parts on a sphere map's lattice, or a surface map's: pieces on its vertices and along its edges, like
-pillars and the arches between them, at every level, from the globe (or the whole mesh) down forever, standing on the
+posts and the beams between them, at every level, from the globe (or the whole mesh) down forever, standing on the
 surface: a sphere map's (see ~/blender_tests/sphere/parts), any mesh's (surface.py, see ~/blender_tests/surface), where
 a vertex piece may stand among 3 to 24 edge pieces, and a substitution rule's tiles' corners and edges
 (surface_substitution.py).
