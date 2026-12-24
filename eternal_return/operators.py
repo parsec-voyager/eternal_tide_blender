@@ -200,7 +200,8 @@ def remove_drones():
 
 
 class ER_OT_AddToScene(bpy.types.Operator):
-    """Give the scene a new drone and drone camera, in place of any it had"""
+    """Give the scene a new drone and drone camera, in place of any it had. The camera is the scene's too if it has none,
+    as after its old drone is deleted"""
     bl_idname = "er.add_to_scene"
     bl_label = "Add Drone to Scene"
 
@@ -215,6 +216,8 @@ class ER_OT_AddToScene(bpy.types.Operator):
         drone = rig.build_drone(scene)
         drone_rig.drone = drone
         drone_rig.camera = rig.build_camera(scene, drone, scene.control_settings.default_clip_start)
+        if scene.camera is None:
+            scene.camera = drone_rig.camera
 
         hud_render.update(scene)
 
