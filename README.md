@@ -10,7 +10,7 @@ It began as a fork of Globglob's (Arthur Blaquart) DroneCam add-on and has since
 
 ### Install
 
-Eternal Tide needs Blender 5.2 or later, on macOS (Apple silicon), Windows (x64) or Linux (x64), and a game controller: an RC radio that connects over USB as a joystick (like a RadioMaster on EdgeTX), or a gamepad (Xbox and others), read through SDL. Download the zip for your platform from the [releases](https://github.com/parsec-voyager/eternal_tide_blender/releases), then in Blender use Edit > Preferences > Get Extensions > Install from Disk. The Eternal Tide tab is in the 3D viewport's sidebar (N).
+Eternal Tide needs Blender 5.2 or later, on macOS (Apple silicon), Windows (x64) or Linux (x64), and a game controller: an RC radio that connects over USB as a joystick (like a RadioMaster on EdgeTX), or a gamepad (Xbox and others), read through SDL. Download the zip for your platform from the [releases](https://github.com/parsec-voyager/eternal_tide_blender/releases), then in Blender use Edit > Preferences > Get Extensions > Install from Disk. The Eternal Tide tab is in the 3D viewport's sidebar (N). To update, install the new zip the same way; if the tab then asks for it, restart Blender.
 
 To build it from source, `eternal_return/install.sh` builds and installs it into Blender on macOS, and `tools/build_release.sh` builds one zip per platform into `dist/`. The core's wheels come from its own repository's releases ([eternal_return_core](https://github.com/parsec-voyager/eternal_tide), `tools/update_core_wheel.sh <tag>`).
 
