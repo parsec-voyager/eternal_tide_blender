@@ -328,8 +328,10 @@ def fly_core_frame(scene):
     on_map = core_flight.host_loops(scene, selected)
     # (held at the add-on's limits where the host can't loop it now)
     hold = flown.features.core_held_limits(selected) if on_map else None
-    flown.frame(flown.axes, dt, core_flight.Surroundings(flown.features, selected, anchored_map(selected)), on_map,
-                hold, flown.features.core_held_controls(dt))
+    turning = dict_controls.get("orbit", 0.0) > 0.0 or dict_controls.get("zoom", 1.0) != 1.0
+    surroundings = core_flight.Surroundings(flown.features, selected, anchored_map(selected), turning,
+                                            get_camera_matrix().translation)
+    flown.frame(flown.axes, dt, surroundings, on_map, hold, flown.features.core_held_controls(dt))
     if recording is not None:
         flown.record(recording, physics.frame, hud.recorded())
     flown.write(drone_obj, drone_camera)

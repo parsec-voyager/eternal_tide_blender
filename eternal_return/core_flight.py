@@ -163,19 +163,24 @@ def wrap_pivot(surroundings):
 PIVOT_REACH = 1e12
 
 
-def map_pivot(anchored, selected, camera, below=None):
-    """From a camera (world space) to the point zoom and orbit go about on a sphere or surface map (anchored, its
-    module; world units, float64): its center, a planet's or a torus's, or the point straight below (below, if it's
-    known) where there's none to go about: over an endless plane, whose mesh's origin is a corner of a top cell made up
-    hundreds of levels above it, and on a map so deep that its center is past PIVOT_REACH (2^40 units). About a point far
-    past that, a touch of zoom or orbit took the drone out of float32's range, the camera at NaN: over an endless plane
-    at once, on a sphere from some 64 levels down."""
-    if not (anchored is surface and surface.is_endless(selected)):
-        center = np.array(anchored.center_vector(selected, camera), dtype=np.float64)
-        # (inf past float64's range, 1,024 levels down a sphere)
-        if np.all(np.abs(center) < PIVOT_REACH):
-            return center
-    return np.array(anchored.surface_vector(selected, camera), dtype=np.float64) if below is None else below
+def map_center(anchored, selected, camera, reach=PIVOT_REACH):
+    """From a camera (world space) to a sphere or surface map's center (anchored, its module; world units, float64), a
+    planet's or a torus's, or None where there's none to go about: over an endless plane, whose mesh's origin is a corner
+    of a top cell made up hundreds of levels above it, and on a map so deep that its center is past reach"""
+    if anchored is surface and surface.is_endless(selected):
+        return None
+    center = np.array(anchored.center_vector(selected, camera), dtype=np.float64)
+    # (inf past float64's range, 1,024 levels down a sphere)
+    return center if np.all(np.abs(center) < reach) else None
+
+
+def map_pivot(anchored, selected, camera):
+    """From a camera (world space) to the point zoom and orbit go about on a sphere or surface map: its center, or the
+    point straight below where there's none within PIVOT_REACH (2^40 units; map_center()). About a point far past that, a
+    touch of zoom or orbit took the drone out of float32's range, the camera at NaN: over an endless plane at once, on a
+    sphere from some 64 levels down."""
+    center = map_center(anchored, selected, camera)
+    return np.array(anchored.surface_vector(selected, camera), dtype=np.float64) if center is None else center
 
 
 def held_limits(control_settings, camera_scale):
@@ -216,14 +221,20 @@ class Surroundings:
     the nearest point of its mesh (flight.get_closest_point_on_mesh(), as auto scale's, tidal lock's and gravity's Mesh
     settings measure), its turn, and which object it is (its session id: a new selection starts auto scale over).
     Nothing while nothing is selected. A map measures itself (flight.get_selected_object_diff_vector()): a sphere or
-    surface map (anchored: its module, sphere or surface) the pivot zoom and orbit go about (map_pivot()), and the nearest
+    surface map (anchored: its module, sphere or surface) its center, the pivot zoom and orbit go about, and the nearest
     point of its surface, which it's always measured to; an endless fractal, which has no mesh of its own, the nearest
-    point of the shapes it draws round the drone."""
+    point of the shapes it draws round the drone.
 
-    def __init__(self, features, selected, anchored=None):
+    turning: whether zoom or orbit is held. On a map whose center is too far off to go about (map_pivot()) they go about
+    the point straight below, which is the core's origin then (below, for a frame from camera on). Only then: tidal lock
+    with its Mesh off keeps the way to the same origin, and a torus's far-off center is what makes it smooth."""
+
+    def __init__(self, features, selected, anchored=None, turning=False, camera=None):
         self.features = features
         self.selected = selected
         self.anchored = anchored
+        self.below = bool(turning and anchored is not None
+                          and map_center(anchored, selected, np.array(camera, dtype=np.float64)) is None)
 
     def measure(self, p):
         selected = self.selected
@@ -238,9 +249,10 @@ class Surroundings:
             # In float64 from the drone: a sphere's center can be millions of drone sizes away
             camera = np.array(p, dtype=np.float64)
             below = np.array(anchored.surface_vector(selected, Vector(p)), dtype=np.float64)
-            pivot = map_pivot(anchored, selected, camera, below)
-            return (tuple((camera + pivot).tolist()), tuple((camera + below).tolist()), True, tuple(world.to_quaternion()),
-                    selected.session_uid)
+            center = None if self.below else map_center(anchored, selected, camera, math.inf)
+            center = below if center is None else center
+            return (tuple((camera + center).tolist()), tuple((camera + below).tolist()), True,
+                    tuple(world.to_quaternion()), selected.session_uid)
         nearest = None
         if fractal.is_fractal(selected):
             nearest = tuple(fractal.closest_point(selected, Vector(p)))
@@ -370,7 +382,7 @@ class CoreDrone:
         # Whether the flight was made for a map whose world loops (is_map(): the selection's, at the frames), and the
         # limits it holds the drone at there, where the host can't loop it now (flight())
         self.surface = False
-        self.hold = None
+        self.hold, self.below = None, False
         self.flight(False)
         if self.scene is None:
             return
@@ -393,14 +405,17 @@ class CoreDrone:
         self.camera_matrix = camera_matrix.copy()
         self.shown = None
 
-    def flight(self, surface, hold=None, pivot=None):
+    def flight(self, surface, hold=None, pivot=None, below=False):
         """The core's Scene for the scene's settings as they are now, made again when they've changed (Keep Drone at
         Origin's offset among them: a wrap's pivot is in the scene's first coordinates), and with surface, a map whose
         world loops selected (is_map()): a surface map's flight, the scene's loop off. Looked at when they're stale (a
         new selection's config) or surface or hold changed, else every SETTINGS_EVERY frames, for the panel's changes.
         A change the core can't fly (a setting out of its range) keeps the last Scene, and says why (error).
 
-        pivot is where Wrap's ranges are measured from with no Pivot set (wrap_pivot()), None for the core's own.
+        pivot is where Wrap's ranges are measured from with no Pivot set (wrap_pivot()), None for the core's own. below:
+        zoom or orbit go about the point straight below a deep map's drone (Surroundings.below), the core's origin
+        meanwhile, so tidal lock keeps the way to that as with its Mesh on: the core takes a switch of Mesh for no
+        flight, where the origin's jump from the map's center to there, and back, would turn the view with it.
 
         hold, on such a map, is where the host can't loop it now (flight.FlightFeatures.core_held_limits(): Loop off,
         a sphere's globe, 3D tiles past their detail, the surface out of sight): (the least scale the add-on's own
@@ -417,15 +432,17 @@ class CoreDrone:
         scene = bpy.context.scene
         tilt = scene.drone_physics.camera_tilt
         if (not self.stale and self.unchecked < SETTINGS_EVERY and surface == self.surface and hold == self.hold
-                and tilt == self.tilt):
+                and tilt == self.tilt and below == self.below):
             return self.scene
-        self.stale, self.unchecked, self.surface, self.hold = False, 0, surface, hold
+        self.stale, self.unchecked, self.surface, self.hold, self.below = False, 0, surface, hold, below
         if tilt != self.tilt:
             # (The tilt is in the settings too, so the key below changes with it: the Scene is made with this rig)
             self.tilt, self.on_drone = tilt, self.tilted(tilt)
             self.rig["camera"] = list(self.on_drone)
         settings = flight_settings.scene_settings()
         control_settings = settings["control_settings"]
+        if below:
+            control_settings["tidal_lock_mesh"] = True
         held = not surface or hold is not None
         if surface and held:
             # (The host's loops, not the core's; the limits the add-on holds the drone at, max_scale's in place of the
@@ -481,7 +498,7 @@ class CoreDrone:
         """A frame of dt seconds flown by the controller's raw axes, the selection measured through surroundings; with
         surface, a map whose world loops selected, held at hold's limits where the host can't loop it (flight());
         controls, by name, are what the add-on holds a control at in the stick's place (0: at rest)"""
-        scene = self.flight(surface, hold, wrap_pivot(surroundings))
+        scene = self.flight(surface, hold, wrap_pivot(surroundings), surroundings.below)
         self.follow_selection(surroundings.selected)
         self.drone.frame(scene, [float(a) for a in axes], controls or {}, dt, surroundings)
         self.shown = json.loads(self.drone.state())
