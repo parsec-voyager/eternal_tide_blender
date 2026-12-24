@@ -7,7 +7,7 @@ jobs:
   trial:
     strategy:
       fail-fast: false
-      matrix: {mac: [macos-15]}
+      matrix: {mac: [macos-15, macos-26, xcode-27]}
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 50
     continue-on-error: true
