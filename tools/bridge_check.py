@@ -259,7 +259,9 @@ result = [bpy.context.scene.frame_current, D.objects['Light'].location.x]""")
     code, output = s.agent("status")
     check("and is where the file stands", "> Claude: wider" in output, output)
 
-    # A change of the user's with no undo step of its own, as an operator without one makes (Reset Scale)
+    # A change of the user's with no undo step of its own, as an operator without one makes (Reset Scale). Not within
+    # the bridge's ECHO of the agent's last step, where it would be taken for that step's own
+    time.sleep(0.6)
     s.user("D.objects['Light'].location.y = 9")
     time.sleep(1)
     s.change(turn, "after it", "D.objects['Cube'].scale.y = 3")

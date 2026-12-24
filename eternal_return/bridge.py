@@ -60,7 +60,8 @@ GONE_AFTER = 86400.0
 TURN_IDLE = 900.0
 
 # Blender evaluates the scene once more or a few times after an undo step is made or gone to: within this long (s) of
-# one, that's no new change
+# one, that's no new change (7 ms on a small map, longer where a scene takes long to evaluate). A change of the user's
+# with no step of its own isn't noticed in that time
 ECHO = 0.5
 
 # The picture is taken once the view has settled: drawn for at least SETTLE_LEAST s, no shader still compiling and no
