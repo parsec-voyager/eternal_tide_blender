@@ -9,7 +9,8 @@ an object that moves over the drone, the Camera control's limits, Scale Camera o
 nothing selected.
 
 With --baseline <repo>, each is also flown by another checkout's add-on (the commit before, say), and must match
-exactly.
+exactly. The test profile then needs the baseline's add-on (<repo>/tools/install_test.sh <profile>): one from before the
+add-on's own flight went flies by the core only with its switch registered. The check stops if a flight wasn't the core's.
 
 With --own <repo>, it's compared frame by frame with the flight the add-on had of its own, which went in OWN_FLIGHT's
 next commit: the camera's place (world units, and as a share of its distance from the target), the drone's scale and the
@@ -38,6 +39,7 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 from fractions import Fraction
 
 # (Another machine's by the environment: a cloud session's bpy module behind a script that takes Blender's arguments)
@@ -265,6 +267,10 @@ def fly(repo, scene, plan, out, core, probes=(), more_env=None):
         return None
     with open(path) as f:
         log = json.load(f)
+    if core and log["mode"] != "core":
+        # (a working copy uses the installed add-on's registered settings, its switch among them: flight_sim.py)
+        sys.exit(f"{repo} wasn't flown by the core: the test profile needs that checkout's own add-on "
+                 f"({os.path.join(repo, 'tools', 'install_test.sh')} <profile>)")
     log["events"] = [line[6:] for line in run.stdout.splitlines() if line.startswith("EVENT")]
     log["tilt"] = next((line[5:] for line in run.stdout.splitlines() if line.startswith("TILT")), None)
     log["replay"] = "; ".join(line for line in run.stdout.splitlines() if line.startswith(("REPLAY", "TIMELINE")))
@@ -334,8 +340,9 @@ def summary(name, core):
 
 def against_baseline(core, before):
     """Whether another checkout's flight by the core is this one's, exactly"""
-    same = before is not None and before["frames"] == core["frames"]
-    return f"; against the baseline: {'the same' if same else 'DIFFERENT'}"
+    if before is None:
+        return "; against the baseline: ITS FLIGHT FAILED"
+    return f"; against the baseline: {'the same' if before['frames'] == core['frames'] else 'DIFFERENT'}"
 
 
 def map_compare(a, b):
