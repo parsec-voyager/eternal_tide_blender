@@ -82,6 +82,10 @@ drivers, sky and fog) is in [docs/maps.md](docs/maps.md).
   <script.py>` (`blender` is only the user's shell alias). Add `--factory-startup` if the user's add-ons shouldn't
   load; even headless the installed add-on loads and prints a harmless SDL2 warning. Never call
   `window_manager.popup_menu` headless: it crashes Blender.
+- Never call `bpy.ops.wm.read_factory_settings()` in a script: it switches every add-on off, and Blender then deletes
+  their libraries (the core, SDL) from the profile it runs on, the user's own unless `BLENDER_USER_RESOURCES` names
+  another; the add-on doesn't load after that. It did so on 24 December 2026. `--factory-startup` doesn't, nor does
+  `bpy.ops.wm.read_homefile(use_factory_startup=True)`, which gives the same scene.
 - The user's .blend maps live in their cloud-synced Blender folder (its path is in your global config), about 60
   scenes, many 0.5 to 1.9 GB (slow to open headless), with `.blend1` backups; for quick tests use a small one such as
   `eternal_return.blend` (the template, about 2.5 MB). The same folder holds the scaling configs as extensionless

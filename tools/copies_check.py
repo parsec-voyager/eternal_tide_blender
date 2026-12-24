@@ -35,7 +35,8 @@ CLOSE = 1.0e-4
 
 
 def empty_file():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    # (not read_factory_settings(): it deletes the add-ons' libraries, AGENTS.md)
+    bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=True)
 
 
 def spun(dice):
