@@ -16,7 +16,7 @@ def is_ring(piece):
     as many of an inner one's, both round one point at the middle of the edge"""
     corners = piece["polygon"]
     half = len(corners) // 2
-    if piece["on"] != "edge" or piece["axes"] != "xz" or half < 6 or len(corners) != 2 * half:
+    if piece.get("on") != "edge" or piece.get("axes") != "xz" or half < 6 or len(corners) != 2 * half:
         return False
     outer, inner = corners[:half], corners[half:]
     radius = 0.5 * (max(x for x, _z in outer) - min(x for x, _z in outer))
@@ -34,9 +34,8 @@ def edit(addon):
         settings = obj[parts.PROPERTY]
         # (the pieces as they're stored, every key kept)
         pieces = json.loads(json.dumps(list(settings["pieces"]), default=parts._plain))
-        plain = parts.pieces_of(settings)
-        kept = [piece for piece, whole in zip(pieces, plain) if not is_ring(whole)]
-        left = [(whole["on"], len(whole["polygon"])) for whole in plain if not is_ring(whole)]
+        kept = [piece for piece in pieces if not is_ring(piece)]
+        left = [(piece.get("on", "vertex"), len(piece["polygon"])) for piece in kept]
         if left != [("vertex", 8), ("edge", 4)]:
             shapes = ", ".join(f"{on} of {corners} corners" for on, corners in left)
             changes.append(f"note: {obj.name}: its frames aren't one post and one beam but {shapes}")
