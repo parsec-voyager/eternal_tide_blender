@@ -73,6 +73,11 @@ jobs:
           "$BLENDER" -b --command extension install-file -r user_default --enable "$RUNNER_TEMP/er.zip"
           "$BLENDER" -b --python-exit-code 1 --python tools/ci_register.py
 
+      - name: The HUD in the views looking through the drone camera
+        run: |
+          export BLENDER_USER_RESOURCES="$RUNNER_TEMP/profile"
+          "$BLENDER" -b --python-exit-code 1 --python tools/checks/hud_view.py
+
       # On a made-up screen, drawn in software
       - name: The live bridge, in a window
         run: |
