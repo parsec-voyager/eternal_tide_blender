@@ -6,9 +6,10 @@ the drone.
 
 The motifs are flat pieces in a cell's units, [0, 1] x [0, 1], each a polygon with a paint (the engine lays them out):
 bands as a core between two outline strips of the floor's color, so diving into any band reaches the dark floor again
-through its finer levels' outlines (every endless floor's look). The frames: an octagonal post on
-every vertex, and along every edge a beam with a horseshoe ring standing under its middle, thin and open between, so
-the coarser levels' frames round the drone don't wall it in; four colors by level in turn, the posts ivory.
+through its finer levels' outlines (every endless floor's look). The frames: an octagonal post on every vertex and a
+beam along every edge, thin and open between, so the coarser levels' frames round the drone don't wall it in; four
+colors by level in turn, the posts ivory. (Until 24 December 2026 a horseshoe ring stood under every beam: too busy,
+and easy to hit, the user's word.)
 """
 
 import colorsys
@@ -330,24 +331,9 @@ def floor_settings(name, triangles=False):
 
 # ----- the 3D frames -----
 
-def horseshoe_ring(top, band, low, segments=12):
-    """A horseshoe ring standing on the floor, as a polygon in x and z (the edge from x = 0 to 1): an arc of radius r
-    round (1/2, c), wider than it is at the floor, its crown at top, band thick, its two legs down to low; r is 0.6 of
-    top (the ring 1.2 times as wide as it is high, a horseshoe's proportions), c = top - r"""
-    r = 0.6 * top
-    c = top - r
-    rings = []
-    for radius in (r, r - band):
-        foot = math.atan2(low - c, math.sqrt(max(radius * radius - (low - c) ** 2, 0.0)))
-        rings.append([[0.5 + radius * math.cos(t), c + radius * math.sin(t)]
-                      for t in [foot + (math.pi - 2 * foot) * k / segments for k in range(segments + 1)]])
-    outer, inner = rings
-    return outer + inner[::-1]
-
-
-def frames_settings(arch_top=0.35, low=-0.025, first_level=0, rule="square"):
-    """The open frames' settings (an object's "parts", parts.py): beams arch_top of a cell high (the posts stand 0.03
-    higher), reaching low below the floor, from first_level, on a map of the rule's (a square lattice's, or a
+def frames_settings(beam_top=0.35, low=-0.025, first_level=0, rule="square"):
+    """The open frames' settings (an object's "parts", parts.py): beams beam_top of a cell high (the posts stand 0.03
+    higher), the posts reaching low below the floor, from first_level, on a map of the rule's (a square lattice's, or a
     substitution rule's, RULES). A post's base is flat, on the plane between the faces that meet at its vertex, and
     they fall away under it (up to 33 degrees round a torus's tube: tan(16.3 degrees) of its radius), so it reaches
     low under the floor."""
@@ -355,19 +341,15 @@ def frames_settings(arch_top=0.35, low=-0.025, first_level=0, rule="square"):
     octagon = [[post_radius * math.cos(math.radians(22.5 + 45 * k)),
                 post_radius * math.sin(math.radians(22.5 + 45 * k))] for k in range(8)]
     reach, thickness, depth = 0.02, 0.04, 0.025
-    beam = [[-reach, arch_top - thickness], [1.0 + reach, arch_top - thickness], [1.0 + reach, arch_top],
-            [-reach, arch_top]]
-    # The ring's crown a little into the beam, so the two join
-    ring = horseshoe_ring(arch_top - thickness + 0.01, thickness, low)
-    arch_colors = [srgb(c) for c in ("#2747a8", "#1b9e93", "#e0a526", "#c4466b")]
+    beam = [[-reach, beam_top - thickness], [1.0 + reach, beam_top - thickness], [1.0 + reach, beam_top],
+            [-reach, beam_top]]
+    beam_colors = [srgb(c) for c in ("#2747a8", "#1b9e93", "#e0a526", "#c4466b")]
     post_colors = [srgb(c) for c in ("#f2e6c9", "#e8dcc0", "#f2e6c9", "#e8dcc0")]
     return {
         "pieces": [
-            {"on": "vertex", "polygon": octagon, "axes": "xy", "low": low, "high": arch_top + 0.03, "open": ["-z"],
+            {"on": "vertex", "polygon": octagon, "axes": "xy", "low": low, "high": beam_top + 0.03, "open": ["-z"],
              "colors": post_colors},
-            {"on": "edge", "polygon": beam, "axes": "xz", "low": -depth, "high": depth, "colors": arch_colors},
-            {"on": "edge", "polygon": ring, "axes": "xz", "low": -depth, "high": depth, "open": [],
-             "colors": arch_colors},
+            {"on": "edge", "polygon": beam, "axes": "xz", "low": -depth, "high": depth, "colors": beam_colors},
         ],
         "first_level": first_level, "build": 14.0, "margin": 3.0, "fade": 0, "fine": 32.0, "exact_from": 8192.0,
         "window": 1.25, "count": 28, **RULES.get(rule, {}),

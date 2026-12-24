@@ -67,7 +67,7 @@ FLIP_PAST = math.radians(10.0)
 
 
 def fit(wanted, faces, chart):
-    """Points (vertices, 3) for a mesh of faces (tuples of 3 or 4 vertices) whose smooth surface (chart, as surface.py's
+    """Points (vertices, 3) for a mesh of faces (tuples of vertices) whose smooth surface (chart, as surface.py's
     setting) passes through wanted (vertices, 3) at its vertices, by rounds that move each point by how far its limit
     point misses (the core's supply_fit.rs): (points, the worst miss over the mesh's size, rounds taken). A flat-faced
     ("bilinear") chart's surface passes through its points: they're wanted."""

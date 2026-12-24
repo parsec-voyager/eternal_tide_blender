@@ -73,9 +73,13 @@ def world(p):
 k = np.linspace(0.0, 1.0, GRID)
 gu, gv = (a.ravel() for a in np.meshgrid(k, k))
 faces, us, vs = [], [], []
-for poly in mesh.polygons:
-    keep = (gu + gv <= 1.0) if len(poly.vertices) == 3 else np.ones(len(gu), bool)
-    faces.append(np.full(int(keep.sum()), poly.index))
+sides = [len(poly.vertices) for poly in mesh.polygons]
+if max(sides) > 4:
+    # (flown in a quad at each corner of every face, and a few more where a face isn't convex)
+    sides = [4] * sum(sides)
+for face, count in enumerate(sides):
+    keep = (gu + gv <= 1.0) if count == 3 else np.ones(len(gu), bool)
+    faces.append(np.full(int(keep.sum()), face))
     us.append(gu[keep])
     vs.append(gv[keep])
 faces, us, vs = np.concatenate(faces), np.concatenate(us), np.concatenate(vs)

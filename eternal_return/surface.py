@@ -1,7 +1,8 @@
 """Endless surface maps: any mesh of quads and triangles, its faces the biggest tiles of a lattice, each splitting k x k
 at every level (a quad into k^2 quads, a triangle into k^2 triangles; k the map's factor, 2 by default), that the drone
 can dive into anywhere forever and climb back out of to see the whole object (quads and triangles, corners where any
-number of faces meet, any factor, the Inferno's 3 x 3 too; see ~/blender_tests/surface). Or, by a substitution rule
+number of faces meet, any factor, the Inferno's 3 x 3 too; see ~/blender_tests/surface). A mesh with a face of more
+sides has a quad at each corner of every face for its biggest tiles, cut by the engine. Or, by a substitution rule
 (SUBSTITUTION_RULES), a labeled mesh whose faces are a tiling's tiles, splitting by the rule forever (map_data.py).
 
 Everything a map needs worked out is the engine's (the core's SurfaceMap, in Rust: eternal_return_surface), made once from
@@ -33,7 +34,7 @@ What's drawn:
   again when the view reaches past it; loops and recenters only move and scale its object. Its faces have the mesh's
   colors (its face "Col" attribute) and the map's material.
 - the design of every level over it (surface_substitution.py)
-- the 3D parts, pillars and arches at every level (parts.py, the map's "parts" property).
+- the 3D parts, posts and beams at every level (parts.py, the map's "parts" property).
 The mesh itself, the map's source, isn't drawn: it's k^n times too big for float32 once the drone has dived.
 
 The map's object (an empty at the map's origin, its axes the mesh's, scaled uniformly) holds:
@@ -74,7 +75,8 @@ FLOOR_KEY = "surface_floor_of"       # on the floor object: its map's object's n
 # - endless: an endless plane's ({"seed": a whole number}), None for a map with a top: see retop()
 # - chart: the shape the lattice stands on: "bilinear" (each face its corners' bilinear patch) or "catmull_clark" (an
 #   all-quad mesh's smooth Catmull-Clark limit surface), "loop" (an all-triangle mesh's Loop limit surface) or
-#   "stam_loop" (a mesh of quads and triangles, Stam and Loop's)
+#   "stam_loop" (a mesh of quads and triangles, Stam and Loop's); a mesh with a face of more sides has Catmull-Clark's
+#   by any of the three
 # The rules the engine has built in
 SUBSTITUTION_RULES = ("penrose", "darb_imam")
 DEFAULTS = {"rho": 1.0, "window": 1.25, "floor_cells": 4.0, "floor_color": [0.04, 0.03, 0.10, 1.0], "rule": "square",

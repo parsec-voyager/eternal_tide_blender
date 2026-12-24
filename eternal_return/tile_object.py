@@ -2,14 +2,16 @@
 build scripts' setup moved into the add-on. The object's shape is laid out once, now, as the map's
 mesh (layout.py): as about so many quads, near square on the shape (Blender's QuadriFlow, regularized(), and on a
 smooth surface fit()), or triangles, near equilateral (triangulated()), or its own faces as they are. That mesh is the
-map's top level, every face splitting factor x factor forever below it (surface.py), with a floor motif on every
-level's cells and open frames standing on the lattice (designs.py's looks), and a scaling config that loops and
-scales the drone with it. A Penrose floor cuts the tiles in rhombs, one at each corner, each splitting by Penrose's
-rule (surface_substitution.py). The object itself is hidden, not
-changed; Ctrl+Z takes it all back.
+map's top level, every face splitting factor x factor forever below it (surface.py; with a face of more than 4 sides,
+the top level is a quad at each corner of every face), with a floor motif on every level's cells and open frames
+standing on the lattice (designs.py's looks), and a scaling config that loops and scales the drone with it. A Penrose
+floor cuts the tiles in rhombs, one at each corner, each splitting by Penrose's rule (surface_substitution.py). The
+object itself is hidden, not changed; Ctrl+Z takes it all back.
 
 make_map() is the whole setup, without the button: what a build script calls for the same map.
 """
+
+import math
 
 import bpy
 import numpy as np
@@ -25,28 +27,34 @@ from . import surface_substitution
 MAP_SETTINGS = {"rho": 1.0, "window": 1.25, "floor_cells": 4.0}
 # The settle that draws the map before the button returns: at most this many seconds of the frames' builds
 SETTLE_BUDGET = 10.0
+# A face's corner this wide or wider (turned in, say) has no rhomb of a Penrose floor's: it would fold over or be flat
+WIDEST_CORNER = math.radians(175.0)
 
 
 def smooth_chart(sides):
     """The smooth surface (surface.py's "chart") a mesh of faces with these numbers of sides has: Catmull-Clark's for
-    quads, Loop's for triangles, Stam and Loop's for both"""
-    if all(s == 4 for s in sides):
+    quads, Loop's for triangles, Stam and Loop's for both; with a face of more sides, Catmull-Clark's (every face is
+    flown in quads, one at each corner)"""
+    if all(s == 4 for s in sides) or max(sides) > 4:
         return "catmull_clark"
     if all(s == 3 for s in sides):
         return "loop"
     return "stam_loop"
 
 
-def own_faces(obj, depsgraph):
-    """obj's own faces (modifiers applied, in world coordinates) as a map's mesh: faces of more than 4 sides cut into
-    triangles, and vertices and edges on no face left out (the map's lattice is its faces')"""
+def own_faces(obj, depsgraph, rhombs=False):
+    """obj's own faces (modifiers applied, in world coordinates) as a map's mesh, vertices and edges on no face left out
+    (the map's lattice is its faces'). rhombs: for corner_rhombs(), which cuts one at each corner: a face of more than 4
+    sides with a corner too wide for one is cut into triangles."""
     import bmesh
     mesh = layout.world_mesh(obj, depsgraph)
     bm = bmesh.new()
     bm.from_mesh(mesh)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
     bmesh.ops.delete(bm, geom=[e for e in bm.edges if not e.link_faces], context='EDGES')
-    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    if rhombs:
+        fits = lambda f: all(corner.is_convex and corner.calc_angle() < WIDEST_CORNER for corner in f.loops)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4 and not fits(f)])
     bm.to_mesh(mesh)
     bm.free()
     mesh.update()
@@ -115,7 +123,7 @@ def make_map(context, obj, tiles_as="quads", tiles=layout.LAYOUT_FACES, smooth=T
         if done.get("ring"):
             notes.append("one hole: laid out conformally, every corner regular")
     else:
-        mesh, done = own_faces(obj, depsgraph), {}
+        mesh, done = own_faces(obj, depsgraph, rhombs=bool(rule)), {}
     flat = None
     if rule:
         # Laid out as smooth quads, the rhombs take Catmull-Clark's first split's points: their surface is the
@@ -187,9 +195,13 @@ def make_map(context, obj, tiles_as="quads", tiles=layout.LAYOUT_FACES, smooth=T
         surface.settle(empty, eye)
         if frames:
             parts.settle(empty, eye, budget=SETTLE_BUDGET)
-    valences = layout.valences([tuple(p.vertices) for p in mesh.polygons])
+    tiles, valences = len(sides), layout.valences([tuple(p.vertices) for p in mesh.polygons])
+    if max(sides) > 4:
+        # (flown in a tile at each corner of every face, a face's middle a corner of as many)
+        middles = np.bincount(sides, minlength=len(valences))
+        tiles, valences = sum(sides), middles + np.pad(valences, (0, len(middles) - len(valences)))
     regular = 6 if all(s == 3 for s in sides) else 4
-    done = {"faces": len(mesh.polygons), "corners": {k: int(c) for k, c in enumerate(valences) if c and k != regular},
+    done = {"faces": tiles, "corners": {k: int(c) for k, c in enumerate(valences) if c and k != regular},
             "notes": notes,
             "chart": chart, **{k: v for k, v in done.items() if k in ("voxels", "ring")}}
     return empty, done
@@ -214,7 +226,8 @@ class ER_OT_TileObject(bpy.types.Operator):
         items=(('QUADS', "Laid Out Quads", "About so many quads laid over the shape, near square everywhere on it"),
                ('TRIANGLES', "Laid Out Triangles", "About so many triangles laid over the shape, near equilateral "
                 "everywhere on it"),
-               ('FACES', "Own Faces", "The object's own faces as they are (more than 4 sides cut into triangles)")),
+               ('FACES', "Own Faces", "The object's own faces as they are (with any of more than 4 sides, "
+                "every face is cut into a tile at each corner)")),
         default='QUADS')
     tiles: bpy.props.IntProperty(name="Tile Count", description="About how many tiles to lay the shape out in: fewer "
                                  "make bigger tiles, and the surface follows the shape less closely",
@@ -225,8 +238,8 @@ class ER_OT_TileObject(bpy.types.Operator):
                                   "a shape that isn't one closed surface is merged anyway)", default=False)
     floor: bpy.props.EnumProperty(name="Floor", description="The motif drawn on every level's tiles",
                                   items=designs.FLOORS, default="strapwork")
-    frames: bpy.props.BoolProperty(name="Frames", description="Open 3D frames (posts, beams, horseshoe arches) "
-                                   "standing on every level's tiles", default=True)
+    frames: bpy.props.BoolProperty(name="Frames", description="Open 3D frames, posts and beams, standing on "
+                                   "every level's tiles", default=True)
     factor: bpy.props.IntProperty(name="Split", description="How many ways each level's tiles split along a side "
                                   "at the next (the map loops by its powers)", default=2, min=2, max=5)
 
