@@ -11,7 +11,8 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   selection check, the live bridge's check).
 - **The live bridge or the Design panel:** `tools/install_test.sh <profile>`, then `python3 tools/bridge_check.py
   <profile> [<out>]`: the real command against a Blender with its window open, a minute, never the user's own
-  Blender or bridge folder. It opens a window on the Mac's screen without taking the focus.
+  Blender or bridge folder. It opens a window on the Mac's screen without taking the focus. The label `mac` on a pull
+  request runs it on one of GitHub's Macs instead (`.github/workflows/mac.yml`), put on some 20 s after the push.
 - **Any add-on code change, or a new core wheel:** the smoke flight, real time so the core's decisions run (a
   frame-stepped flight takes the start path instead): `MODES=dive DIVE=8 BACK=4 tools/keeping_up.sh <out>
   ~/blender_tests/tile_object/tile_monkey.blend ~/blender_tests/tile_object/tile_monkey_penrose.blend
