@@ -1,3 +1,6 @@
+**Moved on 24 December 2026:** the add-on is `blender/` in `eternal_tide` now, its history with it. Work there, not here;
+`git log --grep=@<hash>` there finds a commit of this repo's.
+
 # Eternal Tide add-on: notes for AI agents
 
 The working rules for every AI agent in this repo. The project's shared rules (working with the user, git, the

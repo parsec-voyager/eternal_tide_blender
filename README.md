@@ -1,3 +1,5 @@
+> **This add-on has moved.** It's the folder [`blender/`](https://github.com/parsec-voyager/eternal_tide/tree/main/blender) of [eternal_tide](https://github.com/parsec-voyager/eternal_tide) since 24 December 2026, with its whole history, and is worked on there. Nothing here changes any more.
+
 ## Eternal Tide for Blender
 
 The Blender side of *Eternal Tide Drone Sim*, by Parsec Voyager: where its maps are built and exported to the game
