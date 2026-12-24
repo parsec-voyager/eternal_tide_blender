@@ -133,6 +133,12 @@ def parent_space(drone_obj):
     return np.array(drone_eval.matrix_world, dtype=np.float64) @ np.linalg.inv(basis)
 
 
+def parent_link(drone_obj):
+    """What the Drone is parented to and how, without where that is: another is another space, not a move of its parent"""
+    return (drone_obj.parent, drone_obj.parent_type, drone_obj.parent_bone, tuple(drone_obj.parent_vertices),
+            tuple(map(tuple, drone_obj.matrix_parent_inverse)))
+
+
 def size_of(matrix):
     """How many times bigger a matrix makes things (4 x 4; the mean of its three axes' for one that stretches)"""
     return abs(float(np.linalg.det(matrix[:3, :3]))) ** (1.0 / 3.0)
@@ -150,6 +156,26 @@ def wrap_pivot(surroundings):
     if selected is None:
         return tuple(-x for x in bpy.context.scene.drone_rig.world_offset)
     return tuple(selected.matrix_world.translation) if surroundings.anchored is not None else None
+
+
+# How far off (world units) a map's center may be for zoom and orbit to go about it (map_pivot()): turned about a point
+# this far, float64 still holds the drone's height to a ten-thousandth of a unit; past it the height goes in the rounding
+PIVOT_REACH = 1e12
+
+
+def map_pivot(anchored, selected, camera, below=None):
+    """From a camera (world space) to the point zoom and orbit go about on a sphere or surface map (anchored, its
+    module; world units, float64): its center, a planet's or a torus's, or the point straight below (below, if it's
+    known) where there's none to go about: over an endless plane, whose mesh's origin is a corner of a top cell made up
+    hundreds of levels above it, and on a map so deep that its center is past PIVOT_REACH (2^40 units). About a point far
+    past that, a touch of zoom or orbit took the drone out of float32's range, the camera at NaN: over an endless plane
+    at once, on a sphere from some 64 levels down."""
+    if not (anchored is surface and surface.is_endless(selected)):
+        center = np.array(anchored.center_vector(selected, camera), dtype=np.float64)
+        # (inf past float64's range, 1,024 levels down a sphere)
+        if np.all(np.abs(center) < PIVOT_REACH):
+            return center
+    return np.array(anchored.surface_vector(selected, camera), dtype=np.float64) if below is None else below
 
 
 def held_limits(control_settings, camera_scale):
@@ -190,7 +216,7 @@ class Surroundings:
     the nearest point of its mesh (flight.get_closest_point_on_mesh(), as auto scale's, tidal lock's and gravity's Mesh
     settings measure), its turn, and which object it is (its session id: a new selection starts auto scale over).
     Nothing while nothing is selected. A map measures itself (flight.get_selected_object_diff_vector()): a sphere or
-    surface map (anchored: its module, sphere or surface) its center, the pivot zoom and orbit go about, and the nearest
+    surface map (anchored: its module, sphere or surface) the pivot zoom and orbit go about (map_pivot()), and the nearest
     point of its surface, which it's always measured to; an endless fractal, which has no mesh of its own, the nearest
     point of the shapes it draws round the drone."""
 
@@ -211,12 +237,9 @@ class Surroundings:
         if anchored is not None:
             # In float64 from the drone: a sphere's center can be millions of drone sizes away
             camera = np.array(p, dtype=np.float64)
-            nearest = camera + np.array(anchored.surface_vector(selected, Vector(p)), dtype=np.float64)
-            center = camera + np.array(anchored.center_vector(selected, camera), dtype=np.float64)
-            if not np.all(np.isfinite(center)):
-                # Past float64's range (a map 2^1024 units deep): the point straight below, as flight.get_pivot_vector()
-                center = nearest
-            return (tuple(center.tolist()), tuple(nearest.tolist()), True, tuple(world.to_quaternion()),
+            below = np.array(anchored.surface_vector(selected, Vector(p)), dtype=np.float64)
+            pivot = map_pivot(anchored, selected, camera, below)
+            return (tuple((camera + pivot).tolist()), tuple((camera + below).tolist()), True, tuple(world.to_quaternion()),
                     selected.session_uid)
         nearest = None
         if fractal.is_fractal(selected):
@@ -306,7 +329,7 @@ class CoreDrone:
         # The Drone object where the core's drone last knew it (placed(), ride()), its parent's space then, and its size
         self.parent_scale = 1.0
         self.put = self.placed(drone_obj)
-        self.put_space = self.space
+        self.put_space, self.link = self.space, parent_link(drone_obj)
         world = Matrix(self.put.tolist())
         location, frame, scale = world.decompose()
         state = physics.state if physics.state is not None else physics.at_rest()
@@ -494,7 +517,10 @@ class CoreDrone:
         camera's matrix. Before the ticks and the frames, so each measures and flies from where the drone is drawn. A
         ride counts as flight, as in the add-on's own: auto scale scales the drone by it."""
         now = self.placed(drone_obj)
+        link, self.link = self.link, parent_link(drone_obj)
         if np.array_equal(now, self.put):
+            if link != self.link:
+                self.put_space = self.space
             return
         before_size, now_size = size_of(self.put), size_of(now)
         if not (before_size > 0.0 and now_size > 0.0 and np.isfinite(now).all()):
@@ -506,6 +532,9 @@ class CoreDrone:
         if (not moved and off[:3, :3].max() <= ROUNDING * before_size
                 and off[:3, 3].max() <= ROUNDING * max(before_size, np.abs(self.put[:3, 3]).max())):
             # (as it was, to float32's rounding: the keyframes of a recording read back, a bone's or vertices' space)
+            if link != self.link:
+                # (given to another bone, say, where it is, or its parent's inverse taken anew: the space it's in now)
+                self.put, self.put_space = now, self.space
             return
         move, s = now @ np.linalg.inv(self.put), now_size / before_size
         self.put, self.put_space = now, self.space

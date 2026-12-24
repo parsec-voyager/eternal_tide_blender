@@ -5,14 +5,17 @@ turns and (CARRIER=grow) grows as the timeline plays, as a drone riding on somet
 mesh that moves so), bone (to an armature's bone), still (an empty turned and half the size, which doesn't move, the
 Drone's own scale twice the world's in it), let_go (move, and the Drone let go after a second, where it is), turn (an
 empty that only turns), slow and slow_bone (an empty, or an armature's bone, that creeps along X at 6 cm/s: 1 mm a frame,
-some float roundings of the drone's place when it's a thousand units out)."""
+some float roundings of the drone's place when it's a thousand units out); vertex_again and bone_again (as vertex and
+bone, the Drone parented to it anew after a second, where it is: another parent's inverse, as Ctrl P takes it)."""
 import math
 import os
 
 import bpy
 from mathutils import Matrix
 
-KIND = os.environ.get("CARRIER", "move")
+CARRIER = os.environ.get("CARRIER", "move")
+AGAIN = {"on": CARRIER.endswith("_again")}
+KIND = CARRIER.removesuffix("_again")
 SECONDS = 2.0
 
 
@@ -69,7 +72,7 @@ def setup(m):
         drone.matrix_parent_inverse = space.inverted()
     bpy.context.view_layer.update()
     off = (drone.matrix_world.translation - world.translation).length
-    print(f"CARRIER {KIND}: parented, {off:.2g} from where it was")
+    print(f"CARRIER {CARRIER}: parented, {off:.2g} from where it was")
 
 
 def frame(t, number, m, scene):
@@ -78,4 +81,12 @@ def frame(t, number, m, scene):
         m.drone_obj.parent = None
         m.drone_obj.matrix_parent_inverse = Matrix.Identity(4)
         m.drone_obj.matrix_world = world
+        bpy.context.view_layer.update()
+    if AGAIN["on"] and t >= 1.0:
+        AGAIN["on"] = False
+        drone = m.drone_obj
+        world = drone.matrix_world.copy()
+        drone.matrix_parent_inverse = drone.matrix_parent_inverse @ (world @ drone.matrix_basis.inverted()).inverted()
+        bpy.context.view_layer.update()
+        drone.matrix_world = world
         bpy.context.view_layer.update()

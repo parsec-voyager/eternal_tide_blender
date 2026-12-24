@@ -1318,12 +1318,14 @@ class FlightFeatures:
     def get_selected_object_direction(self, selected_obj, mesh):
         """The way from the drone camera to the selected object that the horizon and tidal lock keep level or at the
         same angle, with their own Mesh settings: get_selected_object_diff_vector(), except that a surface map with
-        Mesh off is measured to its center (the mesh's origin, a torus's, as orbit and zoom pivot about,
-        get_pivot_vector()). Its closest point steps from face to face across their edges, the bumpy turns Mesh off is
-        for avoiding, and the diff vector measures to it with Mesh or not (as auto scale and gravity need). A unit
-        vector then, since the center can be past float32's range. A sphere map's center is straight below anyway."""
-        if not mesh and anchored_map(selected_obj) is surface:
-            vector = self.get_pivot_vector(selected_obj)
+        Mesh off is measured to its center (the mesh's origin, a torus's, as orbit and zoom pivot about; an endless
+        plane has none: core_flight.map_pivot()). Its closest point steps from face to face across their edges, the
+        bumpy turns Mesh off is for avoiding, and the diff vector measures to it with Mesh or not (as auto scale and
+        gravity need). A unit vector then, since the center can be past float32's range. A sphere map's center is
+        straight below anyway."""
+        if not mesh and anchored_map(selected_obj) is surface and not surface.is_endless(selected_obj):
+            camera = np.array(get_camera_matrix().translation, dtype=np.float64)
+            vector = np.array(surface.center_vector(selected_obj, camera), dtype=np.float64)
             # Scaled down first, so its length doesn't overflow
             biggest = float(np.max(np.abs(vector)))
             if np.isfinite(biggest) and biggest > 0.0:
@@ -1845,7 +1847,7 @@ class FlightFeatures:
         drone camera itself, a point, an object's origin, or a sphere or surface map's center (sphere.center_vector(),
         surface.center_vector()), since their object's origin is the anchor's point, which follows the drone. Near the
         ground, the Earth's center is millions of drone sizes away, so in float32 the pivot would be off by drone sizes.
-        Past float64's range (a map 2^1024 units deep), the point straight below."""
+        Where there's no center to go about, the point straight below (core_flight.map_pivot())."""
         camera = np.array(get_camera_matrix().translation, dtype=np.float64)
         if isinstance(pivot, mathutils.Vector):
             return np.array(pivot, dtype=np.float64) - camera
@@ -1853,10 +1855,7 @@ class FlightFeatures:
             return np.zeros(3)
         anchored = anchored_map(pivot)
         if anchored is not None:
-            vector = anchored.center_vector(pivot, camera)
-            if np.all(np.isfinite(vector)):
-                return vector
-            return np.array(anchored.surface_vector(pivot, camera), dtype=np.float64)
+            return core_flight.map_pivot(anchored, pivot, camera)
         return np.array(pivot.matrix_world.translation, dtype=np.float64) - camera
 
     def drone_matrix_about(self, linear, to_pivot):

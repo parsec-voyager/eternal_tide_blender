@@ -101,6 +101,18 @@ RIDDEN = {"plane_ride": "plane_dive"}
 for _name, _dive in RIDDEN.items():
     MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=2.0, start=dict(MAPS[_dive][1]["start"], scale=1.0),
                                         sticks=[{"t": 0.0, "click": 0}, {"t": 0.02, "click": 1}]))
+# Dives let go of (braked), and then orbit or zoom held where there's no center to go about: over an endless plane, and so
+# deep on a sphere (some 90 levels) that its center is far past core_flight.PIVOT_REACH. They go about the point straight
+# below (core_flight.map_pivot()): about the center, the camera was at NaN on their first frame.
+# name: (the dive, how long it dives, the control held, and the stick that turns the drone)
+TURNED = {"plane_orbit": ("plane_dive", 4.0, "orbit", "yaw"), "sphere_orbit": ("sphere_dive", 9.0, "orbit", "yaw"),
+          "plane_zoom": ("plane_dive", 4.0, "zoom", None)}
+for _name, (_dive, _end, _held, _turned) in TURNED.items():
+    _rest = {_key: 0.0 for _key in (_held, _turned) if _key}
+    MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=_end + 4.0, settings={"auto_brake": True}, sticks=[
+        dict(MAPS[_dive][1]["sticks"][0], **_rest), *MAPS[_dive][1]["sticks"][1:], {"t": _end, "throttle": 0.6},
+        {"t": _end + 0.5, "throttle": 0.0}, dict(_rest, t=_end + 2.0),
+        dict({_key: 0.5 for _key in _rest}, t=_end + 2.1)]))
 # Recorded scenarios flown again with Camera Tilt changed from 90 to 60 degrees halfway (tools/probes/tilt_change.py),
 # name: (the scenario, its duration, its sticks in place of its own or None, more probes). Orbiting about the drone's
 # axes (the camera's), the yaw stick turns the drone about the camera's Z, which the tilt turns: a flight by the core
@@ -179,6 +191,8 @@ MORE = {
     # Turning on the spot a thousand units out, on a carrier that creeps 0.12 units: each frame's move is some float
     # roundings there, taken for none, and the core's drone was left behind by all of it (its place is then 0.12 apart)
     "parented_slow": RIDE("slow", **CREEP), "parented_slow_bone": RIDE("slow_bone", **CREEP),
+    # Parented anew to the same bone or vertex in flight, where it is: no ride (flown by the core it jumped 4 and 8 units)
+    "parented_bone_again": RIDE("bone_again"), "parented_vertex_again": RIDE("vertex_again"),
     # Keep Drone at Origin moves the world, the carrier with it, a few times under the drone: no ride
     "parented_origin": RIDE("move", **ORIGIN), "parented_origin_bone": RIDE("bone", **ORIGIN),
     # At the most its scale may be, twice the world's in its parent's space: a rounding over it, the core looped at once
@@ -337,8 +351,11 @@ def mandelbrot_compare(a, b):
 def fly_map(name, path, plan, work, baseline):
     """A map's dive (MAPS) by the add-on and by the core, compared (map_compare()), in a copy of the map"""
     scene = os.path.join(work, name + ".blend")
+    # (Zoom, which a map's drone leaves unmapped, takes the lens clip's axis there)
+    zoomed = ("c = bpy.context.scene.control_axes\nc.zoom, c.lens_clip = c.lens_clip, 'none'\n"
+              if "zoom" in TURNED.get(name, ()) else "")
     subprocess.run([BLENDER, "-b", path, "--python-expr",
-                    f"import bpy\nbpy.ops.wm.save_as_mainfile(filepath={scene!r}, copy=True)\n"],
+                    f"import bpy\n{zoomed}bpy.ops.wm.save_as_mainfile(filepath={scene!r}, copy=True)\n"],
                    check=True, capture_output=True)
     if isinstance(plan, str):
         with open(plan) as f:
