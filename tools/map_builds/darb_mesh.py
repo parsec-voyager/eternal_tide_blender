@@ -1,7 +1,7 @@
 """Darb-i Imam on a surface, the meshes (2026-11-21, phase 3 of the engine plan): a mesh whose faces are pieces of girih
-tiles, each corner labeled with its exact place in the tiling's plane and each face with its tile (surface_substitution.py's
-second labeling: IDEAL corners, TILE faces). Every girih tile edge is a mirror line of everything drawn across it at
-every depth (scratchpad darb_mirror.py, 2026-11-21), so girih tiles glued edge to edge in any way join seamlessly.
+tiles, each corner labeled with its exact place in the tiling's plane and each face with its tile (the add-on's
+map_data.py: IDEAL corners, TILE faces). Every girih tile edge is a mirror line of everything drawn across it at every
+depth (scratchpad darb_mirror.py, 2026-11-21), so girih tiles glued edge to edge in any way join seamlessly.
 
 - sphere: the Darb pillow. A big decagon cut once by the rule (211 tiles), glued rim to rim to its mirror image, mapped
   onto the sphere conformally (rhomb_mesh.py's decagon -> disk Schwarz-Christoffel map, then stereographic): 10 special
@@ -21,25 +21,20 @@ a decagon from its middle, a hexagon from its first corner, a bowtie's two trape
     -> ~/blender_tests/darb_surface/darb_sphere.json, darb_torus.json
 """
 import cmath
-import importlib
 import json
 import math
 import os
 import sys
-import types
 
 import numpy as np
 
 HERE = os.path.dirname(os.path.realpath(__file__))     # tools/map_builds, through a link to this script too
 OUT = os.path.expanduser("~/blender_tests/darb_surface")        # beside the maps built from it
-REPO = os.path.join(os.path.dirname(os.path.dirname(HERE)), "eternal_return")
-package = types.ModuleType("er")
-package.__path__ = [REPO]
-sys.modules["er"] = package
-D = importlib.import_module("er.darb_imam")
-R = D.RING
 sys.path.insert(0, HERE)
 import rhomb_mesh as RM
+from tiling_rules import darb_imam as D
+
+R = D.RING
 
 
 def conj(z):

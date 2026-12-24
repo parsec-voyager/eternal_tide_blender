@@ -15,13 +15,11 @@ def edit(addon):
     for obj in bpy.data.objects:
         if surface.PROPERTY not in obj.keys() or not surface.setting(obj, "endless"):
             continue
-        world = surface.world_of(obj)
-        if int(world.topology._sides[0]) != 3:
+        if len(surface.source_mesh(obj).polygons[0].vertices) != 3:
             continue
-        before = world.text()
-        fresh = surface.World(0, (surface.VERTEX, 0, 0, 0), world.rho, world.topology, world.k)
-        surface.retop(obj, fresh, surface.RETOP_LEVELS)
-        after = surface.world_of(obj).text()
+        before = obj[surface.STATE]
+        obj[surface.STATE] = surface.top_state(0)
+        after = obj[surface.STATE] = surface.retop(obj, surface.RETOP_LEVELS)
         if after == before:
             continue
         scene = next((s for s in bpy.data.scenes if obj.name in s.objects), bpy.context.scene)
@@ -32,8 +30,8 @@ def edit(addon):
             at = camera.matrix_world.translation
             surface.settle(obj, at)
             parts.settle(obj, at, budget=10.0)
-        kind, face, i, j = surface.world_of(obj).A
-        n = surface.world_of(obj).N
+        _face, i, j = surface.flown_of(obj).anchor(after)
+        n = surface.factor(obj) ** surface.depth(after)
         changes.append(f"{obj.name}: its top made up again, the anchor {i / n:.4f}, {j / n:.4f} of its triangle "
                        f"(the world's text {len(before)} -> {len(after)} characters)")
     return changes

@@ -279,7 +279,6 @@ def move_world_origin(scene, location):
         flown.world_moved(drone_obj, shift)
         flown.write(drone_obj, drone_camera)
 
-@background.foreground
 def fly_frame(scene):
     """Fly the drone into the new frame, before it's evaluated: one step of the core's physics (physics.py), recorded
     with Record on. Orbit turns the drone itself, so its sticks don't turn it as well. With auto scale the step's move
@@ -424,7 +423,6 @@ class FlightFeatures:
     # Fly by the Core (core_flight.py): None until the flight's first tick decides, then whether the core flies it
     _core = None
 
-    @background.foreground
     def tick(self, context):
         """One step of flight, every 0.01 s on the modal timer: the controller read (the operator's read_controls()),
         the drone flown (fly_tick()), and the propellers' sound updated."""

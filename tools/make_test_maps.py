@@ -99,7 +99,7 @@ def make_plane():
     obj[surface.PROPERTY] = {"rho": 1.0, "window": 1.25, "floor_cells": 4.0, "factor": 2, "endless": {"seed": 0}}
     obj[surface.SOURCE] = source
     obj[surface.STATE] = "0 0 0 0 0"     # (level 0, the vertex 0)
-    surface.retop(obj, surface.world_of(obj), 200)
+    surface.retop(obj, 200)
     config(obj, "Plane config", designs.scaling_config(2))
     aim((0.0, -3.0, 1.5), (0.0, 0.0, 0.0))
     save("plane", "endless_plane.blend")

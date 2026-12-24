@@ -17,9 +17,8 @@ cd "${0:A:h}/.."
 # overnight then flies its realtime flights in the few seconds of each maintenance wake
 caffeinate -i -w $$ &!      # &!: no job of the script's, so no wait waits for it (it waits for the script)
 # The maps flown when none are given: one of every kind of map the add-on draws, so a change that breaks one kind
-# shows. (With no Penrose map with frames here, a pickling bug that broke every Penrose and Darb map with frames went
-# out with the build processes, retrying a failed build for 2.5 hours on the first one flown.) A new kind of map gets a
-# map here. (Sphere maps of sphere.py, cube and icosahedron, aren't surface maps: dive_back_plan.py can't plan them.)
+# shows. (With no Penrose map with frames here, a bug that broke every Penrose and Darb map with frames once went out,
+# retrying a failed build for 2.5 hours on the first one flown.) A new kind of map gets a map here. (Sphere maps of sphere.py, cube and icosahedron, aren't surface maps: dive_back_plan.py can't plan them.)
 DEFAULT_MAPS=(
     ~/blender_tests/tile_object/tile_monkey.blend               # laid-out quads, corners of 3 and 5, open edges
     ~/blender_tests/tile_object/tile_monkey_triangles.blend     # laid-out triangles (Loop), corners of 4 to 8

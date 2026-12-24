@@ -1,7 +1,6 @@
 """Substitution rules for the endless floors: penrose.py's Penrose rhombs (as Robinson half rhombs, looping by phi) and
 darb_imam.py's girih tiles (decagons, elongated hexagons, bowties, looping by 2 phi^3 = 8.47), each a module with the
-same names, and their tables as arrays (Rule) for the surface engine that draws them (surface_substitution.py: a
-rule's levels on any labeled mesh, the endless planes' too, and parts_substitution.py's frames on them).
+same names, and their tables as arrays (Rule). The engine draws them, by its own copy of the same rules.
 
 Here: the rules' tables, the exact tests of which children of a tile meet a square (cut(), and shows(), which the
 endless planes' build script uses to keep its made-up levels' bars clear of the drone), and fade(), how much of its

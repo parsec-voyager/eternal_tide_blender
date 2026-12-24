@@ -1,7 +1,6 @@
-"""A shape laid out as a map's mesh, once, when the map is built (phase 7 of the engines' plan). The flight code only
-splits a mesh's faces and evaluates its surface (surface.py; subdivision.py for a smooth one), so what makes
-a map's cells square on its shape (its faces' layout) and its smooth surface the shape's (its points) is worked out
-here, before flying, never per point in flight.
+"""A shape laid out as a map's mesh, once, when the map is built (phase 7 of the engines' plan). A flight only splits a
+mesh's faces and works out its surface (in the engine), so what makes a map's cells square on its shape (its faces'
+layout) and its smooth surface the shape's (its points) is worked out here, before flying, never per point in flight.
 
 laid_out(): any object's shape as a new mesh of about so many quads with corners of other than 4 faces where the shape
 needs them (Blender's QuadriFlow, which lines its quads up with the shape's curvature), or of about so many triangles
@@ -31,6 +30,9 @@ smooth surface shrunk inside the shape, most where it bends most (a face's side 
 import math
 
 import numpy as np
+
+# The engine in Rust (the eternal_return_core wheel's, which the add-on ships)
+from eternal_return_core import _native
 
 # How many faces laid_out() lays a shape out in by default: the map's biggest tiles (each splits forever below them;
 # fewer faces make them bigger, and the smooth surface follows the shape less closely)
@@ -63,43 +65,33 @@ TRIANGLE_TURNS = 6
 TRIANGLE_ROUNDS = 60
 FLIP_PAST = math.radians(10.0)
 
-# fit() stops when every limit point is this close to where it's wanted (times the mesh's size), or after so many
-# rounds (each closes the gap by a ninth at least: the limit masks' weights are positive and sum to 1, and a regular
-# vertex's damp the finest wiggle, a point up and its neighbors down, to a ninth)
-FIT_TOLERANCE = 1e-9
-FIT_ROUNDS = 1000
+
+def fit(wanted, faces, chart):
+    """Points (vertices, 3) for a mesh of faces (tuples of 3 or 4 vertices) whose smooth surface (chart, as surface.py's
+    setting) passes through wanted (vertices, 3) at its vertices, by rounds that move each point by how far its limit
+    point misses (the core's supply_fit.rs): (points, the worst miss over the mesh's size, rounds taken). A flat-faced
+    ("bilinear") chart's surface passes through its points: they're wanted."""
+    wanted = np.array(wanted, dtype=np.float64)
+    if chart == "bilinear":
+        return wanted, 0.0, 0
+    points, miss, rounds = _native.surface_fitted(wanted.ravel(), *rows_of(faces))
+    return np.frombuffer(points, dtype=np.float64).reshape(-1, 3), miss, rounds
 
 
-def limit_points(masks, points):
-    """The limit points of points by masks (chart.limit_masks()'s), each vertex on no face where it is"""
-    rows, columns, weights = masks
-    out = np.array(points, dtype=float)
-    if len(rows):
-        starts = np.flatnonzero(np.r_[True, rows[1:] != rows[:-1]])
-        out[rows[starts]] = np.add.reduceat(weights[:, None] * out[columns], starts, axis=0)
-    return out
+def surface_points(mesh, chart):
+    """Where a map of mesh, on its chart, has mesh's vertices (vertices, 3): on a smooth surface, their limit points"""
+    points = _native.surface_points(points_of(mesh).ravel(), *rows_of([tuple(p.vertices) for p in mesh.polygons]), chart)
+    return np.frombuffer(points, dtype=np.float64).reshape(-1, 3)
 
 
-def fit(chart, wanted):
-    """Points (vertices, 3) whose limit points by chart (a subdivision chart of the mesh: its limit_masks()) are wanted
-    (vertices, 3), by rounds that move each point by how far its limit point misses: (points, the worst miss over the
-    mesh's size, rounds taken). A flat-faced (bilinear) chart's surface passes through its points: they're wanted."""
-    wanted = np.asarray(wanted, dtype=float)
-    if not hasattr(chart, "limit_masks"):
-        return wanted.copy(), 0.0, 0
-    masks = chart.limit_masks()
-    size = float(np.ptp(wanted, axis=0).max()) or 1.0
-    points = wanted.copy()
-    worst = np.inf
-    for rounds in range(FIT_ROUNDS + 1):
-        miss = wanted - limit_points(masks, points)
-        last, worst = worst, float(np.abs(miss).max()) / size
-        if worst <= FIT_TOLERANCE:
-            break
-        if worst > 2.0 * last:
-            raise ArithmeticError(f"layout.fit: its rounds grew the miss ({last:.3g} to {worst:.3g} of the size)")
-        points += miss
-    return points, worst, rounds
+def rows_of(faces):
+    """Faces as the core takes them: their corners in a row, and how many each has"""
+    return (np.array([x for f in faces for x in f], dtype=np.int64), np.array([len(f) for f in faces], dtype=np.int64))
+
+
+def valences(faces):
+    """How many vertices are on how many faces: [on none, on one, on two, ...]"""
+    return np.bincount(np.bincount([x for f in faces for x in f]))
 
 
 @np.errstate(divide="ignore", invalid="ignore")
@@ -243,20 +235,15 @@ def _flip_far(bm):
 
 def corner_rhombs(mesh, smooth=True):
     """mesh's faces each cut into a quad at each corner (the corner, its two sides' middles, the face's middle), each
-    labeled a thick Penrose rhomb: a Penrose map's mesh (surface_substitution.KIND, its loops (B, A, C, A'): B the
+    labeled a thick Penrose rhomb: a Penrose map's mesh (map_data.KIND, its loops (B, A, C, A'): B the
     corner, C the middle, counterclockwise as the face). Penrose's matching rules then agree across every edge,
     whatever the mesh (~/blender_tests/penrose_surface/rhomb_mesh.py), with special points where the
     rhombs' angles don't come to 360 degrees: a corner of v faces 72 v, a face's middle 72 times its sides, a side's
     middle 432 (an open side's, 216). On a smooth surface its points are Catmull-Clark's first split's (an open edge's
-    by its rim's B-spline, as subdivision.LocalMesh splits), so its surface is the mesh's own (a quad mesh's exactly);
+    by its rim's B-spline), so its surface is the mesh's own (a quad mesh's exactly);
     else the faces' and sides' own middles. Returns (the new mesh, its vertices that aren't special points)."""
     import bpy
-    try:
-        from . import surface_substitution as SS
-        from . import penrose
-    except ImportError:
-        import surface_substitution as SS
-        import penrose
+    from . import map_data
     P = points_of(mesh)
     faces = [tuple(p.vertices) for p in mesh.polygons]
     middles = np.array([P[list(f)].mean(axis=0) for f in faces])
@@ -309,8 +296,8 @@ def corner_rhombs(mesh, smooth=True):
     rhombs.update()
     if [tuple(p.vertices) for p in rhombs.polygons] != quads:
         raise ValueError("layout: the rhombs' corners came out in another order")
-    kinds = rhombs.attributes.new(SS.KIND, 'INT', 'FACE')
-    kinds.data.foreach_set("value", [penrose.THICK] * len(quads))
+    kinds = rhombs.attributes.new(map_data.KIND, 'INT', 'FACE')
+    kinds.data.foreach_set("value", [map_data.THICK] * len(quads))
     # The flat points: a corner of 5 faces (5 x 72), a pentagon's middle
     flat = [x for x in range(len(P)) if len(faces_at[x]) == 5 and x not in opened]
     flat += [middle_id + t for t, f in enumerate(faces) if len(f) == 5]
@@ -453,10 +440,6 @@ def laid_out(obj, faces=LAYOUT_FACES, chart="catmull_clark", merge=False, seed=0
     than a regular corner's, the fit's miss and rounds, whether voxels were used)."""
     import bpy
     from mathutils.bvhtree import BVHTree
-    try:
-        from . import surface
-    except ImportError:
-        import surface
     depsgraph = bpy.context.evaluated_depsgraph_get()
     shape = world_mesh(obj, depsgraph)
     points = points_of(shape)
@@ -504,14 +487,12 @@ def laid_out(obj, faces=LAYOUT_FACES, chart="catmull_clark", merge=False, seed=0
             wanted = points_of(laid)
         faces = [tuple(p.vertices) for p in laid.polygons]
         wanted = regularized(wanted, faces, onto, fixed=open_corners(laid))
-        top = surface.Topology(None, positions=wanted, faces=faces, chart=chart)
-        placed, miss, rounds = fit(top.chart, wanted)
+        placed, miss, rounds = fit(wanted, faces, chart)
         laid.vertices.foreach_set("co", placed.astype(np.float32).ravel())
         laid.update()
-        valences = np.bincount([len(vf) for vf in top.vertex_faces])
         regular = 6 if triangles else 4
         done = {"faces": len(laid.polygons),
-                "corners": {k: int(c) for k, c in enumerate(valences) if c and k != regular},
+                "corners": {k: int(c) for k, c in enumerate(valences(faces)) if c and k != regular},
                 "fit_miss": miss, "fit_rounds": rounds, "voxels": voxels, "ring": ring}
         work.data = bpy.data.meshes.new("_er_layout_empty")
         return laid, done

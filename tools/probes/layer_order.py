@@ -6,13 +6,12 @@ all). A ray whose nearest hit is a layer coarser than one it also hits just behi
 fault, what the pilot sees as a coarse bar standing up through the finer levels (the knot's slabs).
 
 ORDER lines: the faults' share of the rays that hit anything, by the layer shown over; WHO lines name a layer behind
-more than 1% of them (its level, the world it was built for and now, coarse, its rebuild's state); the end: the worst.
+more than 1% of them, by its level; the end: the worst.
 Judge layering changes by these, not by the pieces' sag alone: most of a sag's faults at a horizon are slivers. Slow
 (BVH ray casts in Python, some 25 s a sample at 100 across): fly --timing, and --realtime for what a pilot sees."""
 
 import importlib
 import os
-import time
 
 import numpy as np
 
@@ -94,16 +93,10 @@ def frame(t, number, m, scene):
     share = faults.sum() / max(hit_rays, 1)
     if faults.max() > WHO_SHARE * max(hit_rays, 1):
         o = layers[int(np.argmax(faults))]
-        st = ss._states.get(obj.name)
-        found = next(((d, e[1]) for d, e in (st.drawn.items() if st else ()) if e is not None and e[0] is o), None)
-        if found is None:
-            print(f"ORDER WHO f{number} {o.name}: not a drawn level (the floor?)", flush=True)
-        else:
-            d, record = found
-            job = st.jobs.get(d)
-            print(f"ORDER WHO f{number} {o.name}: level {d}, built at n {record.n} (now {surface.world_of(obj).n}), "
-                  f"coarse {record.coarse}; its rebuild "
-                  f"{'not asked' if job is None else f'asked {time.perf_counter() - job[0]:.2f} s ago'}", flush=True)
+        drawn = ss._drawn.get(obj.name)
+        d = next((d for d, (level_obj, _shown) in drawn.levels.items() if level_obj is o), None) if drawn else None
+        print(f"ORDER WHO f{number} {o.name}: {'the floor' if d is None else f'level {d}'}, at depth "
+              f"{surface.depth(obj[surface.STATE])}", flush=True)
     ROWS.append((t, number, share))
     print(f"ORDER t={t:.2f} f{number}: coarser over finer on {100 * share:.3f}% of the rays that hit ({hit_rays}); by "
           f"the layer shown (finest first, the floor last): {faults.tolist()}", flush=True)
