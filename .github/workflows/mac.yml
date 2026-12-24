@@ -1,0 +1,62 @@
+# The live bridge's check (tools/bridge_check.py) on one of GitHub's own Macs, in a real window: what addon.yml does on
+# Linux with a made-up screen. Not for every push: a Mac takes from seconds to 20 minutes to come, and sometimes none
+# does (the job is then cancelled, "not acquired by Runner": run it again). To start it:
+#   - on a pull request, the label `mac` (taken off and put on again for another run)
+#   - by hand: gh workflow run mac.yml --ref <branch>
+# It says nothing of speed or looks: its graphics chip is shared with others.
+name: mac
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name || 'mac' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: zsh -e {0}
+
+jobs:
+  mac:
+    name: the live bridge on a Mac
+    if: github.event_name != 'pull_request' || github.event.label.name == 'mac'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      BLENDER_VERSION: 5.2.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Blender
+        run: |
+          # The mirrors first (download.blender.org turns automated clients away)
+          for mirror in https://mirrors.ocf.berkeley.edu/blender https://ftp.nluug.nl/pub/graphics/blender https://download.blender.org; do
+            curl -fsSL "$mirror/release/Blender5.2/blender-$BLENDER_VERSION-macos-arm64.dmg" -o $RUNNER_TEMP/blender.dmg && break
+          done
+          hdiutil attach -nobrowse -quiet -mountpoint $RUNNER_TEMP/blender $RUNNER_TEMP/blender.dmg
+          sudo ditto $RUNNER_TEMP/blender/Blender.app /Applications/Blender.app
+          /Applications/Blender.app/Contents/MacOS/Blender --version | head -1
+
+      - name: The live bridge, in a window
+        run: |
+          tools/fetch_wheels.sh
+          tools/install_test.sh $RUNNER_TEMP/profile
+          python3 tools/bridge_check.py $RUNNER_TEMP/profile $RUNNER_TEMP/bridge \
+            || { tail -n 40 $RUNNER_TEMP/bridge/blender.log; exit 1 }
+
+      - name: ONE RUN ONLY, hidden and covered windows
+        if: ${{ !cancelled() }}
+        run: python3 tools/mac_try/hidden.py $RUNNER_TEMP/profile $RUNNER_TEMP/hidden
+
+      - name: ONE RUN ONLY, the try in an own Blender, and its undo
+        if: ${{ !cancelled() }}
+        run: zsh tools/mac_try/own.sh
