@@ -303,9 +303,10 @@ class CoreDrone:
         # drone moved since (Keep Drone at Origin or Reset Locations just before the flight) was still where it had
         # been there, the camera where it is now, and the way between them taken for the camera's place on the drone:
         # it grew with the drone's scale, the drawn camera 28 units off the core's after a second of scaling up
-        # The Drone object where the core's drone last knew it (placed(), ride()), and its parent's size
+        # The Drone object where the core's drone last knew it (placed(), ride()), its parent's space then, and its size
         self.parent_scale = 1.0
         self.put = self.placed(drone_obj)
+        self.put_space = self.space
         world = Matrix(self.put.tolist())
         location, frame, scale = world.decompose()
         state = physics.state if physics.state is not None else physics.at_rest()
@@ -421,9 +422,11 @@ class CoreDrone:
             # (the Pivot is in the scene's first coordinates)
             control_settings["wrap_custom_pivot"] = True
             control_settings["wrap_pivot"] = [x + o for x, o in zip(pivot, offset)]
-        # (The limits are the Drone's own scale's, in its parent's space: the core's drone has the world's)
-        control_settings["min_scale"] *= self.parent_scale
-        control_settings["max_scale"] *= self.parent_scale
+        # (The limits are the Drone's own scale's, in its parent's space: the core's drone has the world's. Its scale comes
+        # back from that space a rounding off, so with some slack: exactly at its most, the drone looped at once)
+        if self.parent_scale != 1.0:
+            control_settings["min_scale"] *= self.parent_scale * (1.0 - ROUNDING)
+            control_settings["max_scale"] *= self.parent_scale * (1.0 + ROUNDING)
         settings = json.dumps(settings)
         surface = surface and not held
         key = (settings, offset, surface)
@@ -475,13 +478,14 @@ class CoreDrone:
 
     def placed(self, drone_obj):
         """The Drone object's world matrix as of now, in float64 from its own location, rotation and scale in its
-        parent's space (its matrix_world is the last evaluation's). Notes its parent's size (parent_scale), which its
-        scale's limits are of (flight())."""
+        parent's space (its matrix_world is the last evaluation's). Notes that space, and its parent's size
+        (parent_scale), which its scale's limits are of (flight())."""
         space = parent_space(drone_obj)
         size = size_of(space)
         size = 1.0 if abs(size - 1.0) < 1e-6 or not size > 0.0 else size
         if size != self.parent_scale:
             self.parent_scale, self.stale = size, True
+        self.space = space
         return space @ np.array(drone_obj.matrix_basis, dtype=np.float64)
 
     def ride(self, drone_obj):
@@ -497,12 +501,14 @@ class CoreDrone:
             # (a parent with no size has nowhere for a drone: it stays, for the parent's next move)
             return
         off = np.abs(now - self.put)
-        if (off[:3, :3].max() <= ROUNDING * before_size
+        # (The space of a parent object is exactly the same while it's still (parent_space()), so any change is a move)
+        moved = drone_obj.parent_type == 'OBJECT' and not np.array_equal(self.space, self.put_space)
+        if (not moved and off[:3, :3].max() <= ROUNDING * before_size
                 and off[:3, 3].max() <= ROUNDING * max(before_size, np.abs(self.put[:3, 3]).max())):
             # (as it was, to float32's rounding: the keyframes of a recording read back, a bone's or vertices' space)
             return
         move, s = now @ np.linalg.inv(self.put), now_size / before_size
-        self.put = now
+        self.put, self.put_space = now, self.space
         turn = Matrix((move[:3, :3] / s).tolist()).to_quaternion()
         self.drone.carry(tuple(turn), s, tuple(move[:3, 3].tolist()))
         self.shown = json.loads(self.drone.state())
@@ -590,6 +596,7 @@ class CoreDrone:
             # space
             self.ride(drone_obj)
             bpy.context.view_layer.update()
+            self.put_space = parent_space(drone_obj)
         self.relabel(1.0, tuple(-x for x in shift))
         if self.selection is not None:
             # (The selected object moved with it, no move of its own: the relabel took what the core checks from along)
@@ -643,7 +650,9 @@ class CoreDrone:
         matrix[:3, :3] = to_frame
         matrix[:3, 3] = np.array(position) - s * (to_drone @ self.offset) - to_frame @ np.array(local.position)
         drone_obj.matrix_world = Matrix(matrix.tolist())
-        self.put = self.placed(drone_obj)
+        # (In the parent's space as it was at the last ride: a move of it too small to tell from a rounding is part of the
+        # next, or a drone on a slow bone was left behind, each frame's move forgotten here)
+        self.put = self.put_space @ np.array(drone_obj.matrix_basis, dtype=np.float64)
 
         if tuple(drone_camera.scale) != (camera_scale,) * 3:
             drone_camera.scale = (camera_scale,) * 3

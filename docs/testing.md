@@ -126,18 +126,21 @@ the user has flown this one (the engine repo's TODO.md, 6c). It needs a Blender 
   against per-tick physics; off, byte-identical): its scenarios (with TILTED, LONGER, MOVED and MORE: recordings,
   parented drones, Ground, a moving target, the camera's limits, Wrap, altitude), its map dives (when named), those
   recorded (`darb_record sphere_record mandelbrot_record`) and those with Wrap on (`sphere_wrapped plane_wrapped`,
-  each about as its dive without). A recording must say `REPLAY exact` and its TIMELINE about 0. The `plane_` ones
-  need `tools/make_test_maps.py`'s endless plane.
+  each about as its dive without), and `plane_ride` (a drone at its Max Scale on a turning carrier: no loops). A
+  recording must say `REPLAY exact` and its TIMELINE about 0. The `plane_` ones need `tools/make_test_maps.py`'s
+  endless plane.
   Known: `scale_up_moved_stale` about 9.75%; `lens_clip_bounded` 10.7% (the clip); `gems_dive` ends a loop apart; the
   core applies a clicked config's new scale limits one tick earlier than the add-on; 3 m from a surface at 24 fps, a
   dive is 10% apart (the add-on's auto scale is a frame late). The add-on's own flight, not the core's: `ground` flies
   through Ground Height (it takes the Drone's own Z for height, sideways on Add Drone's rig), a surface that moves over
-  the drone goes through it at full throttle (`target_moves` flies at half), and a recording's TIMELINE is a frame off
-  at each loop (`record_loops`, the maps').
+  the drone goes through it at full throttle (`target_moves` flies at half), a recording's TIMELINE is a frame off at
+  each loop (`record_loops`, the maps'), and with Scale Camera off the camera shrinks with a drone scaled up by hand past
+  the camera's own Max Scale (the core's keeps its size). The Camera control stops up to a frame's step short of its
+  limit by the core (0.4% at 144 fps, 5% at 15).
 - With no Mac, on Linux: `pip install bpy` (5.2, Python 3.13) and `pysdl2-dll`, a `blender` script that reads Blender's
   command line and runs it on the `bpy` module, and `BLENDER=<it> CORE_REPO=<the engine repo, its binding built into
   python/eternal_return_core> FEATURES_SCENE=<a cube named Target, as the engine's tools/record_reference_features.py
-  has it> TEST_MAPS=<a folder tools/make_test_maps.py filled>`. All 39 scenarios fly in about a minute, split in four.
+  has it> TEST_MAPS=<a folder tools/make_test_maps.py filled>`. All 44 scenarios fly in about a minute, split in four.
 - The engine repo's `tools/core_shadow_probe.py` and `core_shadow_all.py` fly the core in the add-on's shadow, tick
   by tick. Build `Scene(surface=True)` for anchored and endless maps; apply the host's relabels before the core's
   step; catch endless recenters at `endless.shift_anchor`; the place tolerance counts relabel lengths.

@@ -3,7 +3,9 @@ turns and (CARRIER=grow) grows as the timeline plays, as a drone riding on somet
 (core_flight.CoreDrone.ride()) against the add-on's own flight. CARRIER in the environment: move (an empty, moved 6, -4,
 3 and turned 60 degrees in 2 s), grow (the same, to 1.5 times the size), vertex (the Drone parented to a vertex of a
 mesh that moves so), bone (to an armature's bone), still (an empty turned and half the size, which doesn't move, the
-Drone's own scale twice the world's in it), let_go (move, and the Drone let go after a second, where it is)."""
+Drone's own scale twice the world's in it), let_go (move, and the Drone let go after a second, where it is), turn (an
+empty that only turns), slow and slow_bone (an empty, or an armature's bone, that creeps along X at 6 cm/s: 1 mm a frame,
+some float roundings of the drone's place when it's a thousand units out)."""
 import math
 import os
 
@@ -20,11 +22,11 @@ def setup(m):
     if KIND == "vertex":
         data = bpy.data.meshes.new("Carrier")
         data.from_pydata([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)], [], [(0, 1, 2)])
-    if KIND == "bone":
+    if KIND in ("bone", "slow_bone"):
         data = bpy.data.armatures.new("Carrier")
     carrier = bpy.data.objects.new("Carrier", data)
     scene.collection.objects.link(carrier)
-    if KIND == "bone":
+    if KIND in ("bone", "slow_bone"):
         active = bpy.context.view_layer.objects.active
         bpy.context.view_layer.objects.active = carrier
         bpy.ops.object.mode_set(mode='EDIT')
@@ -40,9 +42,11 @@ def setup(m):
         carrier.location, carrier.rotation_euler, carrier.scale = (2.0, 1.0, 0.0), (0.0, 0.0, 0.5), (0.5,) * 3
     else:
         start = scene.frame_current
+        slow = KIND.startswith("slow")
         for frame, share in ((start, 0.0), (start + round(SECONDS * scene.render.fps / scene.render.fps_base), 1.0)):
-            carrier.location = [share * x for x in (6.0, -4.0, 3.0)]
-            carrier.rotation_euler = (0.0, 0.0, share * math.pi / 3.0)
+            way = (0.12, 0.0, 0.0) if slow else (0.0, 0.0, 0.0) if KIND == "turn" else (6.0, -4.0, 3.0)
+            carrier.location = [share * x for x in way]
+            carrier.rotation_euler = (0.0, 0.0, 0.0 if slow else share * math.pi / 3.0)
             carrier.scale = (1.0 + (0.5 * share if KIND == "grow" else 0.0),) * 3
             for path in ("location", "rotation_euler", "scale"):
                 carrier.keyframe_insert(data_path=path, frame=frame)
@@ -53,7 +57,7 @@ def setup(m):
     drone.parent = carrier
     if KIND == "vertex":
         drone.parent_type, drone.parent_vertices = 'VERTEX', (0, 0, 0)
-    elif KIND == "bone":
+    elif KIND in ("bone", "slow_bone"):
         drone.parent_type, drone.parent_bone = 'BONE', "Bone"
     bpy.context.view_layer.update()
     # Kept where it was: by the parent's inverse, as Blender's Object (Keep Transform) does it, or for the one that

@@ -1607,8 +1607,11 @@ class FlightFeatures:
 
         min_drone_scale = self.least_drone_scale()
 
-        below_min = min_drone * scale_factor < min_drone_scale
-        above_max = max_drone * scale_factor > self._max_scale
+        # (Flown by the core, a parented drone's scale is read back from its parent's space, a rounding off: exactly at a
+        # limit, that looped it up and down)
+        slack = 1.0 + (core_flight.ROUNDING if core_flight.current is not None else 0.0)
+        below_min = min_drone * scale_factor * slack < min_drone_scale
+        above_max = max_drone * scale_factor > self._max_scale * slack
 
         if below_min or above_max:
             # A sphere map's globe is the top: there's nothing coarser to climb into, so there the drone grows freely

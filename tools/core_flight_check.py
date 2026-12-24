@@ -92,6 +92,12 @@ for _name, _dive in RECORDED.items():
 WRAPPED = {"sphere_wrapped": "sphere_dive", "plane_wrapped": "plane_dive"}
 for _name, _dive in WRAPPED.items():
     MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=8.0))
+# A drone at rest at the most its scale may be, on a carrier that turns over a looping map: its scale comes back from the
+# carrier's space a rounding over the most, and flown by the core it looped up and down for that (6 times in 2 s)
+RIDDEN = {"plane_ride": "plane_dive"}
+for _name, _dive in RIDDEN.items():
+    MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=2.0, start=dict(MAPS[_dive][1]["start"], scale=1.0),
+                                        sticks=[{"t": 0.0, "click": 0}, {"t": 0.02, "click": 1}]))
 # Recorded scenarios flown again with Camera Tilt changed from 90 to 60 degrees halfway (tools/probes/tilt_change.py),
 # name: (the scenario, its duration, its sticks in place of its own or None, more probes). Orbiting about the drone's
 # axes (the camera's), the yaw stick turns the drone about the camera's Z, which the tilt turns: a flight by the core
@@ -120,10 +126,14 @@ MOVED = {"scale_up_moved": ("scale_up", "world_moved"), "auto_scale_moved": ("au
 
 # A click on nothing the harness can select (the drone itself): nothing selected
 NOTHING = {"start": {"location": [0.0, 0.0, 3.0], "look_at": [0.0, 60.0, 20.0], "scale": 1.0, "click_select": "Drone"}}
+FAR = {"location": [1000.0, 0.0, 0.0], "look_at": [0.0, 60.0, 0.0], "scale": 0.01, "click_select": "Target"}
 TURNS = [{"t": 0.0, "throttle": 0.0, "yaw": 0.0, "pitch": 0.0, "roll": 0.0}, {"t": 0.3, "throttle": 0.6},
          {"t": 0.8, "pitch": 0.0}, {"t": 1.0, "pitch": 0.3}, {"t": 1.8, "pitch": -0.2, "yaw": 0.0},
          {"t": 2.4, "yaw": 0.5, "roll": 0.0}, {"t": 3.0, "roll": 0.6}, {"t": 4.0, "throttle": -0.5}]
 RECORD = {"other_settings": {"record": True}}
+CREEP = {"start": FAR, "sticks": CLICK + [{"t": 0.0, "yaw": 0.0}, {"t": 0.1, "yaw": 0.3}]}
+ORIGIN = {"start": {"location": [0.0, 0.0, 0.0], "look_at": [0.0, 60.0, 0.0], "scale": 5e-4, "click_select": "Target"},
+          "settings": {"keep_drone_at_origin": True}}
 RIDE = lambda carrier, **more: dict({"probes": ("parented",), "env": {"CARRIER": carrier}, "sticks": TURNS,
                                      "duration": 3.0}, **more)
 # (Wrap turned on once the flight's click is made, its config having turned it off: tools/probes/settings_change.py)
@@ -161,6 +171,14 @@ MORE = {
     # The scale's limits, of the drone's own scale in its parent's space, half the world's size (0.25 at the least)
     "parented_limits": RIDE("still", settings={"min_scale": 0.5, "max_scale": 2.0},
                             sticks=CLICK + [{"t": 0.0, "scale": 0.0}, {"t": 0.05, "scale": -1.0}]),
+    # Turning on the spot a thousand units out, on a carrier that creeps 0.12 units: each frame's move is some float
+    # roundings there, taken for none, and the core's drone was left behind by all of it (its place is then 0.12 apart)
+    "parented_slow": RIDE("slow", **CREEP), "parented_slow_bone": RIDE("slow_bone", **CREEP),
+    # Keep Drone at Origin moves the world, the carrier with it, a few times under the drone: no ride
+    "parented_origin": RIDE("move", **ORIGIN), "parented_origin_bone": RIDE("bone", **ORIGIN),
+    # At the most its scale may be, twice the world's in its parent's space: a rounding over it, the core looped at once
+    "parented_at_limit": RIDE("still", settings={"loop": True, "loop_factor": 4.0, "min_scale": 0.25, "max_scale": 2.0},
+                              sticks=CLICK),
     "parented_record": RIDE("grow", probes=("parented", "replay_exact"), **RECORD),
     # The world's floor (Ground Height), flown into. The add-on's own flight compares it with the Drone object's own Z,
     # world Y on the drone Add Drone builds: it goes through.
@@ -325,6 +343,8 @@ def fly_map(name, path, plan, work, baseline):
         json.dump(plan, f)
     probes = ("replay_exact",) if name in RECORDED else ("settings_change",) if name in WRAPPED else ()
     env = WRAP if name in WRAPPED else None
+    if name in RIDDEN:
+        probes, env = ("parented",), {"CARRIER": "turn"}
     addon = fly(REPO, scene, plan_path, os.path.join(work, name + "_addon"), False, probes, env)
     core = fly(REPO, scene, plan_path, os.path.join(work, name + "_core"), True, probes, env)
     if addon is None or core is None:
