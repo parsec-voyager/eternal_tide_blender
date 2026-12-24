@@ -104,7 +104,9 @@ def main():
             if getattr(lattice, "ratio", 2.0) == 2.0 and step == 1:
                 finer = lattice.pieces(world, level + 1, lattice.center(world, below, level + 1), 2.0 * RADIUS + 4.0,
                                        plain, shape)
-                floor = np.array([float(v) for v in finer.origin(placer)]) + finer.scale(world.rho) * finer.points
+                # (a sphere's pieces come without their lattice points: its posts stand on them)
+                floor = getattr(finer, "points", finer.places[finer.kinds == 0])
+                floor = np.array([float(v) for v in finer.origin(placer)]) + finer.scale(world.rho) * floor
                 chord = origin + scale * pieces.distance_points[bent]
                 near = np.linalg.norm(chord[:, None] - floor[None], axis=2)
                 middle = floor[near.argmin(axis=1)]

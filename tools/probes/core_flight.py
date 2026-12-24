@@ -66,6 +66,7 @@ def frame(t, frame_count, m, scene):
         "t": round(t, 6), "frame": frame_count,
         "location": list(matrix.translation + Vector(scene.drone_rig.world_offset)),
         "scale": m.drone_obj.matrix_world.to_scale().z, "clip": [camera.data.clip_start, camera.data.clip_end],
+        "camera_scale": camera.scale.z, "view": list(matrix.to_3x3().normalized().to_quaternion()),
         "selected": m.selected_obj.name if m.selected_obj_bool and hasattr(m.selected_obj, "name") else "",
         "readouts": dict(m.hud.lines),
     }
@@ -97,6 +98,8 @@ def frame(t, frame_count, m, scene):
     flown = STATE["core_flight"].current if STATE["core_flight"] is not None else None
     LOG["mode"] = "core" if flown is not None else "addon"
     if flown is not None:
+        # (A parented drone, evaluated with its parent's move since the core flew: carried along, as the next tick does)
+        flown.ride(m.drone_obj)
         # The drawn camera against the core's: the depsgraph's evaluation of what write() put on the rig
         core = flown.camera_matrix
         scale = max(core.to_scale())

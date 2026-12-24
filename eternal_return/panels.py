@@ -7,6 +7,7 @@ from . import bridge
 from . import controls
 from . import design
 from . import flight
+from . import sound
 from . import tile_object
 from . import ui_features
 
@@ -228,7 +229,9 @@ class ER_PT_UI_Extras(SubPanel, bpy.types.Panel):
         layout = self.layout
         flight_options = context.scene.flight_options
         layout.prop(flight_options, "drone_sound", text="Drone Sound")
-        layout.prop(flight_options, "volume", text="Sound Volume", slider=True)
+        volume = layout.row()
+        volume.active = flight_options.drone_sound != sound.NO_SOUND
+        volume.prop(flight_options, "volume", text="Sound Volume", slider=True)
         layout.prop(flight_options, "core_flight", text="Fly by the Core (Experimental)", icon='EXPERIMENTAL')
 
 

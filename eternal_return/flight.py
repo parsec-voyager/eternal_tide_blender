@@ -209,6 +209,42 @@ def get_camera_matrix():
 # get_camera_matrix()'s last answer: (the matrices it was worked out from, the camera's matrix)
 camera_matrix_kept = None
 
+def mesh_crossing(obj, start_location, end_location):
+    """If the move from start_location to end_location (world units, float64) crosses obj's mesh, the signed distances
+    of its start and end from the face it crosses, in world units. Otherwise, or without a mesh, None."""
+    if obj.type != 'MESH':
+        return None
+    obj_eval = obj.evaluated_get(bpy.context.view_layer.depsgraph)
+    mesh = obj_eval.data
+    if not mesh.polygons:
+        return None
+
+    # The ray cast finds the face, in the object's local space. Its float32 start and end can be millimeters off
+    # far from the object's origin, so the ray reaches a little past the move at both ends.
+    matrix = np.array(obj.matrix_world, dtype=np.float64)
+    to_local = np.linalg.inv(matrix)
+    local_start = (to_local @ np.append(start_location, 1.0))[:3]
+    local_flight = (to_local @ np.append(end_location, 1.0))[:3] - local_start
+    local_length = np.linalg.norm(local_flight)
+    if local_length == 0.0:
+        return None
+    direction = local_flight / local_length
+    margin = 8 * float(np.spacing(np.float32(np.abs(local_start).max() + local_length)))
+    hit, _location, _normal, index = obj_eval.ray_cast(mathutils.Vector(local_start - direction * margin),
+                                                       mathutils.Vector(direction),
+                                                       distance=local_length + 2 * margin)
+    if not hit:
+        return None
+
+    # Which side of the face's plane the move starts and ends on, in world space and float64
+    polygon = mesh.polygons[index]
+    normal = np.linalg.inv(matrix[:3, :3]).T @ np.array(polygon.normal, dtype=np.float64)
+    normal /= np.linalg.norm(normal)
+    point = (matrix @ np.append(np.array(mesh.vertices[polygon.vertices[0]].co, dtype=np.float64), 1.0))[:3]
+    start, end = normal @ (start_location - point), normal @ (end_location - point)
+    return (start, end) if start > 0.0 >= end or start < 0.0 <= end else None
+
+
 def get_world_objects(scene):
     """The top-level objects Keep Drone at Origin moves through delta_location: all but the Drone and the recording
     camera, which follow the Drone_Camera."""
@@ -240,7 +276,7 @@ def move_world_origin(scene, location):
     # Locations pressed mid-flight, which the core's next frame otherwise undid, putting its drone back on the rig
     flown = core_flight.current
     if flown is not None and any(shift):
-        flown.world_moved(shift)
+        flown.world_moved(drone_obj, shift)
         flown.write(drone_obj, drone_camera)
 
 @background.foreground
@@ -268,21 +304,36 @@ def fly_core_frame(scene):
     for a frame it renders.
 
     The time to the nanosecond: a frame a step long in float noise (0.01 less 2e-18, from subtracting perf_counter()
-    readings) left the core's step for the next frame."""
-    flown = core_flight.current
-    if scene.frame_current == flown.frame_number:
+    readings) left the core's step for the next frame.
+
+    Recording the inputs (Record), a frame is the recording's 1 / fps, as its replay steps them, and only one from the
+    frame before is flight: a jump of the timeline (playback starting over) isn't."""
+    flown, recording = core_flight.current, physics.recording
+    if scene.frame_current == physics.frame:
         return
-    flown.frame_number = scene.frame_current
+    stepped = scene.frame_current == physics.frame + 1
+    physics.frame = scene.frame_current
     now = time.perf_counter()
-    dt = round(min(now - flown.frame_time, MAX_MODAL_INTERVAL), 9)
+    dt = min(now - flown.frame_time, MAX_MODAL_INTERVAL)
     flown.frame_time = now
+    if recording is not None:
+        if not stepped:
+            return
+        dt = recording.dt
+    dt = round(dt, 9)
+    flown.ride(drone_obj)
+    flown.edited(drone_obj)
     selected = selected_obj if selected_obj_bool else None
     # (a map whose world loops, or a Mandelbrot floor's world: the add-on's own loops, not the core's)
     on_map = core_flight.host_loops(scene, selected)
     # (held at the add-on's limits where the host can't loop it now)
     hold = flown.features.core_held_limits(selected) if on_map else None
-    flown.frame(flown.axes, dt, core_flight.Surroundings(flown.features, selected, anchored_map(selected)), on_map,
-                hold)
+    turning = dict_controls.get("orbit", 0.0) > 0.0 or dict_controls.get("zoom", 1.0) != 1.0
+    surroundings = core_flight.Surroundings(flown.features, selected, anchored_map(selected), turning,
+                                            get_camera_matrix().translation)
+    flown.frame(flown.axes, dt, surroundings, on_map, hold, flown.features.core_held_controls(dt))
+    if recording is not None:
+        flown.record(recording, physics.frame, hud.recorded())
     flown.write(drone_obj, drone_camera)
     # The maps' own moves, the host's, the drone's part of them relabeling the core's drone (rig_moved()), before the
     # frame is drawn: no frame shows the drone past a loop the map hasn't made yet
@@ -368,6 +419,8 @@ class FlightFeatures:
     # own meters (sphere.meters_log2())
     _odometer = None
     _earths = ()
+    # Flown by the core, the readouts the add-on last measured, and when (host_readings())
+    _host_readings = (None, {})
     # Fly by the Core (core_flight.py): None until the flight's first tick decides, then whether the core flies it
     _core = None
 
@@ -531,14 +584,16 @@ class FlightFeatures:
             self.settle_parts(camera_matrix)
 
     def start_core_flight(self, context):
-        """Fly by the Core (core_flight.py), if the scene asks to and the core can fly its flight: True once the core's
-        drone is made, where the rig has the drone now. Otherwise False, and the flight is the add-on's own, as before
-        (said why, when the scene asked)."""
+        """Fly by the Core (core_flight.py), if the scene asks to and the core has a flight: True once the core's drone
+        is made, where the rig has the drone now. Otherwise False, and the flight is the add-on's own, as before (said
+        why, when the scene asked)."""
         scene = context.scene
         if not core_flight.wanted(scene) or drone_obj is None or drone_camera is None:
             return False
-        why = core_flight.unflyable(scene, drone_obj)
-        if why is None:
+        why = None
+        if core_flight.native() is None:
+            why = "the installed Eternal Tide core has no flight for Blender yet (0.33.0 or later)"
+        else:
             drone = core_flight.CoreDrone(core_flight.native(), self, drone_obj, drone_camera, get_camera_matrix(),
                                           time.perf_counter())
             if drone.scene is None:
@@ -547,6 +602,10 @@ class FlightFeatures:
             self.report({'WARNING'}, f"Fly by the Core: {why}. Flying by the add-on.")
             return False
         core_flight.current = drone
+        # The core's frames are counted from this one. A recording none of whose frames has been flown starts here too.
+        physics.frame = scene.frame_current
+        if physics.recording is not None and not physics.recording.flown():
+            physics.recording.restart(drone.local, scene.frame_current)
         # The core measures the HUD's readouts, wraps and loops included: the add-on's odometer would only follow along
         self._odometer = None
         self.report({'INFO'}, "Flying by the core (experimental)")
@@ -562,6 +621,8 @@ class FlightFeatures:
         global selected_obj_bool
         scene = context.scene
         flown = core_flight.current
+        flown.ride(drone_obj)
+        flown.edited(drone_obj)
 
         self.drone_ui(context, controller_axes)
         self.click(context)
@@ -596,14 +657,44 @@ class FlightFeatures:
 
         self.horizon_ui()
         velocity.set_shown(scene.control_settings.velocity)
-        readings = flown.readings(hud.shown_lines(scene), self.get_unit_log2())
+        shown, unit = hud.shown_lines(scene), self.get_unit_log2()
+        readings = flown.readings(shown, unit)
         if readings is not None:
-            hud.set_readings(readings)
+            hud.set_readings({**readings, **self.host_readings(shown, unit)})
 
         # Last, with the camera where the core left it: the maps' builds round it (fly_tick()'s own last steps)
         camera_matrix = get_camera_matrix()
         self.refresh_fractals(camera_matrix.translation, camera_matrix)
         self.settle_parts(camera_matrix)
+
+    def host_readings(self, shown, unit):
+        """Flown by the core, the HUD's readouts (those shown, by name; unit: log2 of the meters a Blender unit is) that
+        are the add-on's to measure, every odometer.PERIOD frames, as readouts_ui() measures them. Scale, the camera's,
+        and Altitude (get_altitude()) with nothing selected, where the core's is over its own world's Z = 0 and the
+        add-on's over a sphere or surface map's ground, or the scene's first Z = 0, and over a sphere map (an Earth of
+        3D tiles: their nearest ground)."""
+        measured, readings = self._host_readings
+        key = tuple(shown), bpy.context.scene.frame_current // odometer.PERIOD, selected_obj_bool
+        if key == measured:
+            return readings
+        camera_matrix, readings = get_camera_matrix(), {}
+        if "Scale" in shown:
+            readings["Scale"] = self.get_true_scale_log2() * math.log10(2.0)
+        on_sphere = isinstance(selected_obj, bpy.types.Object) and sphere.is_sphere(selected_obj)
+        if "Altitude" in shown and (not selected_obj_bool or on_sphere):
+            readings["Altitude"] = self.get_altitude(camera_matrix.translation, unit)
+        self._host_readings = key, readings
+        return readings
+
+    def core_held_controls(self, dt):
+        """Flown by the core, the controls the add-on holds at rest for its next frame of dt seconds: the Camera control
+        where it would take the camera's own size out of its limits (camera_limits()). A float64 host needs none, so the
+        core has none."""
+        factor = dict_controls.get("camera", 1.0) ** dt
+        least, most = self.camera_limits()
+        out = (factor < 1.0 and min(drone_camera.scale) * factor < least
+               or factor > 1.0 and max(drone_camera.scale) * factor > most)
+        return {"camera": 0.0} if out else {}
 
     def core_map_moves(self, on_map):
         """Flown by the core, after each of its frames (fly_core_frame()): the maps' own moves, decided by the add-on's
@@ -1229,12 +1320,14 @@ class FlightFeatures:
     def get_selected_object_direction(self, selected_obj, mesh):
         """The way from the drone camera to the selected object that the horizon and tidal lock keep level or at the
         same angle, with their own Mesh settings: get_selected_object_diff_vector(), except that a surface map with
-        Mesh off is measured to its center (the mesh's origin, a torus's, as orbit and zoom pivot about,
-        get_pivot_vector()). Its closest point steps from face to face across their edges, the bumpy turns Mesh off is
-        for avoiding, and the diff vector measures to it with Mesh or not (as auto scale and gravity need). A unit
-        vector then, since the center can be past float32's range. A sphere map's center is straight below anyway."""
-        if not mesh and anchored_map(selected_obj) is surface:
-            vector = self.get_pivot_vector(selected_obj)
+        Mesh off is measured to its center (the mesh's origin, a torus's, as orbit and zoom pivot about; an endless
+        plane has none: core_flight.map_pivot()). Its closest point steps from face to face across their edges, the
+        bumpy turns Mesh off is for avoiding, and the diff vector measures to it with Mesh or not (as auto scale and
+        gravity need). A unit vector then, since the center can be past float32's range. A sphere map's center is
+        straight below anyway."""
+        if not mesh and anchored_map(selected_obj) is surface and not surface.is_endless(selected_obj):
+            camera = np.array(get_camera_matrix().translation, dtype=np.float64)
+            vector = np.array(surface.center_vector(selected_obj, camera), dtype=np.float64)
             # Scaled down first, so its length doesn't overflow
             biggest = float(np.max(np.abs(vector)))
             if np.isfinite(biggest) and biggest > 0.0:
@@ -1396,7 +1489,8 @@ class FlightFeatures:
         if ground is not None:
             if sphere.is_sphere(ground):
                 diff_vector = mathutils.Vector(sphere.ground_vector(ground, camera_location))
-            elif ground is selected_obj and self._selected_obj_diff_vector is not None:
+            elif (ground is selected_obj and self._selected_obj_diff_vector is not None
+                  and core_flight.current is None):
                 diff_vector = self._selected_obj_diff_vector
             else:
                 diff_vector = self.get_selected_object_diff_vector(ground)
@@ -1473,36 +1567,9 @@ class FlightFeatures:
         if control_settings.auto_scale_mesh:
             if isinstance(selected_obj, bpy.types.Object) and fractal.is_fractal(selected_obj):
                 return fractal.crossing(selected_obj, mathutils.Vector(start_location), mathutils.Vector(end_location))
-            if isinstance(selected_obj, mathutils.Vector) or selected_obj.type != 'MESH':
+            if isinstance(selected_obj, mathutils.Vector):
                 return None
-            obj_eval = selected_obj.evaluated_get(bpy.context.view_layer.depsgraph)
-            mesh = obj_eval.data
-            if not mesh.polygons:
-                return None
-
-            # The ray cast finds the face, in the object's local space. Its float32 start and end can be millimeters off
-            # far from the object's origin, so the ray reaches a little past the move at both ends.
-            to_local = np.linalg.inv(selection_matrix)
-            local_start = (to_local @ np.append(start_location, 1.0))[:3]
-            local_flight = (to_local @ np.append(end_location, 1.0))[:3] - local_start
-            local_length = np.linalg.norm(local_flight)
-            if local_length == 0.0:
-                return None
-            direction = local_flight / local_length
-            margin = 8 * float(np.spacing(np.float32(np.abs(local_start).max() + local_length)))
-            hit, _location, _normal, index = obj_eval.ray_cast(mathutils.Vector(local_start - direction * margin),
-                                                               mathutils.Vector(direction),
-                                                               distance=local_length + 2 * margin)
-            if not hit:
-                return None
-
-            # Which side of the face's plane the move starts and ends on, in world space and float64
-            polygon = mesh.polygons[index]
-            normal = np.linalg.inv(selection_matrix[:3, :3]).T @ np.array(polygon.normal, dtype=np.float64)
-            normal /= np.linalg.norm(normal)
-            point = (selection_matrix @ np.append(np.array(mesh.vertices[polygon.vertices[0]].co, dtype=np.float64), 1.0))[:3]
-            start, end = normal @ (start_location - point), normal @ (end_location - point)
-            return (start, end) if start > 0.0 >= end or start < 0.0 <= end else None
+            return self.mesh_crossing(selected_obj, start_location, end_location)
 
         axes = (control_settings.auto_scale_x, control_settings.auto_scale_y, control_settings.auto_scale_z)
         # Only one axis measures to a plane. Two measure to the line where their planes meet, and three to the point
@@ -1517,6 +1584,8 @@ class FlightFeatures:
             return (start, end) if start > 0.0 >= end or start < 0.0 <= end else None
 
         return None
+
+    mesh_crossing = staticmethod(mesh_crossing)
 
     def record_surface_check_start(self):
         """Record where the drone ends the tick, for the next stop_at_surface() to check the flight from"""
@@ -1542,8 +1611,11 @@ class FlightFeatures:
 
         min_drone_scale = self.least_drone_scale()
 
-        below_min = min_drone * scale_factor < min_drone_scale
-        above_max = max_drone * scale_factor > self._max_scale
+        # (Flown by the core, a parented drone's scale is read back from its parent's space, a rounding off: exactly at a
+        # limit, that looped it up and down)
+        slack = 1.0 + (core_flight.ROUNDING if core_flight.current is not None else 0.0)
+        below_min = min_drone * scale_factor * slack < min_drone_scale
+        above_max = max_drone * scale_factor > self._max_scale * slack
 
         if below_min or above_max:
             # A sphere map's globe is the top: there's nothing coarser to climb into, so there the drone grows freely
@@ -1777,7 +1849,7 @@ class FlightFeatures:
         drone camera itself, a point, an object's origin, or a sphere or surface map's center (sphere.center_vector(),
         surface.center_vector()), since their object's origin is the anchor's point, which follows the drone. Near the
         ground, the Earth's center is millions of drone sizes away, so in float32 the pivot would be off by drone sizes.
-        Past float64's range (a map 2^1024 units deep), the point straight below."""
+        Where there's no center to go about, the point straight below (core_flight.map_pivot())."""
         camera = np.array(get_camera_matrix().translation, dtype=np.float64)
         if isinstance(pivot, mathutils.Vector):
             return np.array(pivot, dtype=np.float64) - camera
@@ -1785,10 +1857,7 @@ class FlightFeatures:
             return np.zeros(3)
         anchored = anchored_map(pivot)
         if anchored is not None:
-            vector = anchored.center_vector(pivot, camera)
-            if np.all(np.isfinite(vector)):
-                return vector
-            return np.array(anchored.surface_vector(pivot, camera), dtype=np.float64)
+            return core_flight.map_pivot(anchored, pivot, camera)
         return np.array(pivot.matrix_world.translation, dtype=np.float64) - camera
 
     def drone_matrix_about(self, linear, to_pivot):
@@ -1861,20 +1930,13 @@ class FlightFeatures:
         the play space's floor origin, or the view rises or sinks as it scales."""
         min_camera = min(drone_camera.scale)
         max_camera = max(drone_camera.scale)
-
-        maintain_ratio = bpy.context.scene.control_settings.maintain_ratio
-        default_clip_start = bpy.context.scene.control_settings.default_clip_start
-        if maintain_ratio and min_scale < scaling_settings.DEFAULT_MIN_SCALE / default_clip_start:
-            drone_scale = min(drone_obj.matrix_world.to_scale())
-            min_camera_scale = max(min_scale, min_scale / drone_scale / default_clip_start)
-        else:
-            min_camera_scale = min_scale
+        min_camera_scale, max_camera_scale = self.camera_limits()
 
         if min_camera * scale_factor < min_camera_scale:
             scale_factor = min_camera_scale / min_camera
 
-        elif max_camera * scale_factor > self._max_scale:
-            scale_factor = self._max_scale / max_camera
+        elif max_camera * scale_factor > max_camera_scale:
+            scale_factor = max_camera_scale / max_camera
 
         drone_camera.scale *= scale_factor
 
@@ -1883,6 +1945,16 @@ class FlightFeatures:
             drone_camera.data.clip_end *= scale_factor
 
         self.scale_lens_clip_objects()
+
+    def camera_limits(self):
+        """The least and the most the Drone_Camera's own scale is held at: min_scale and max_scale, the least raised
+        with Maintain Ratio so the clip start stays at the default's share of it at the drone's scale"""
+        default_clip_start = bpy.context.scene.control_settings.default_clip_start
+        if (bpy.context.scene.control_settings.maintain_ratio
+                and min_scale < scaling_settings.DEFAULT_MIN_SCALE / default_clip_start):
+            drone_scale = min(drone_obj.matrix_world.to_scale())
+            return max(min_scale, min_scale / drone_scale / default_clip_start), self._max_scale
+        return min_scale, self._max_scale
 
     def lens_clip(self, bounded, lower_bound):
         if dict_controls["lens_clip"] != 1.0:
@@ -2172,6 +2244,7 @@ class FlightFeatures:
         self._odometer = None
         self._earths = ()
         self._core = None
+        self._host_readings = (None, {})
         core_flight.stop()
 
         if drone_obj:

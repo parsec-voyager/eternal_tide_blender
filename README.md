@@ -10,9 +10,12 @@ It began as a fork of Globglob's (Arthur Blaquart) DroneCam add-on and has since
 
 ### Install
 
-Eternal Tide needs Blender 5.2 or later, on macOS (Apple silicon), Windows (x64) or Linux (x64), and a game controller: an RC radio that connects over USB as a joystick (like a RadioMaster on EdgeTX), or a gamepad (Xbox and others), read through SDL. Download the zip for your platform from the [releases](https://github.com/parsec-voyager/eternal_tide_blender/releases), then in Blender use Edit > Preferences > Get Extensions > Install from Disk. The Eternal Tide tab is in the 3D viewport's sidebar (N).
+Eternal Tide needs Blender 5.2 or later, on macOS (Apple silicon), Windows (x64) or Linux (x64), and a game controller: an RC radio that connects over USB as a joystick (like a RadioMaster on EdgeTX), or a gamepad (Xbox and others), read through SDL. There's no release to download at the moment, so build it from a clone of this repository:
 
-To build it from source, `eternal_return/install.sh` builds and installs it into Blender on macOS, and `tools/build_release.sh` builds one zip per platform into `dist/`. The core's wheels come from its own repository's releases ([eternal_return_core](https://github.com/parsec-voyager/eternal_tide), `tools/update_core_wheel.sh <tag>`).
+- On macOS, `eternal_return/install.sh` builds it and installs it into Blender.
+- On Linux, `BLENDER=/path/to/blender tools/build_release.sh` (it needs zsh) builds one zip per platform into `dist/`. In Blender, use Edit > Preferences > Get Extensions > Install from Disk with yours. The scripts don't run on Windows, but the Windows zip they make installs there the same way.
+
+The Eternal Tide tab is then in the 3D viewport's sidebar (N). The core's wheels come from its own repository's releases ([eternal_return_core](https://github.com/parsec-voyager/eternal_tide), `tools/update_core_wheel.sh <tag>`).
 
 ### Physics
 
@@ -129,4 +132,4 @@ The brake is very handy when flying in zero gravity. When the brake is active, i
 
 ### License
 
-Eternal Tide is free software under the GNU General Public License, version 3 or later (LICENSE), as Blender add-ons are: they run on Blender's Python API, which is covered by Blender's own GPL. The Eternal Tide core it flies on is MIT licensed. The drone sounds are the add-on's own, synthesized by tools/make_sounds.py, which makes them again.
+Eternal Tide is free software under the GNU General Public License, version 3 or later (LICENSE), as Blender add-ons are: they run on Blender's Python API, which is covered by Blender's own GPL. It began as a modified copy of DroneCam 2.3.0, copyright 2025 Arthur Blaquart, licensed under the GPL 3.0; little of that code is left, and what is stays its author's. The Eternal Tide core it flies on is MIT licensed. The drone sounds are the add-on's own, synthesized by tools/make_sounds.py, which makes them again.

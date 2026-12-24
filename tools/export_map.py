@@ -12,15 +12,18 @@ floor's settings, the add-on's constants the builds and the tick use, and where 
   flat-faced map. Its 3D frames as a cells map's (frames_of(): the settings, the pieces and parts.py's constants); the
   host makes the lattice the frames stand on from the faces (the engine's sub_pieces::lattice()), which for faces the
   rule's tiles are cut to (a girih mesh) needs each face's frame's turn and first corner's label (rule_faces()).
-- An endless fractal's map (fractal.py: the Sierpinski tetrahedron, the gem galaxy), written as <name>.fractal.json,
+- An endless fractal's map (fractal.py: the Sierpinski tetrahedron, the Cantor cubes), written as <name>.fractal.json,
   which the host tells by that suffix: its endless settings as the add-on keeps them, its anchor and horizon, the
   levels it may hold (its pool of level objects), the shapes its cells draw (their meshes, each face's tint and
   accent) and what the levels' geometry nodes are given (how far the fog lets them draw, the accent's turn of hue)
   (fractal_of()).
+- A map made of copies of itself (a tree: copies_design.py says how one's designed), written as <name>.copies.json: its
+  rules, read from the kinds' own objects and empties (the preview is never exported), told from its home piece's axes
+  (copies_of()).
     Blender -b <map.blend> --python tools/export_map.py -- <out.json> [<object name>]
 Without a name, the first surface map object in the file (a cells map's before a rule's), or in a file with none, its
-first endless fractal. The add-on's modules are imported from the repo this file is in (its eternal_return/), or from
-the folder $ETERNAL_RETURN names.
+first endless fractal, or its first home piece. The add-on's modules are imported from the repo this file is in (its
+eternal_return/), or from the folder $ETERNAL_RETURN names.
 """
 
 import importlib
@@ -34,6 +37,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import copies_design  # noqa: E402
 import export_common  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -147,7 +151,7 @@ def fractal_of(obj, fractal, endless):
     if modifier is None:
         raise SystemExit(f"{obj.name}: its level objects draw nothing (no geometry nodes)")
     closed, middle = input_value(modifier, "Closed"), input_value(modifier, "Middle")
-    camera_obj = bpy.context.scene.camera or bpy.data.objects.get("Drone_Camera")
+    camera_obj = export_common.start_camera()
     camera = obj.matrix_world.inverted() @ camera_obj.matrix_world.translation if camera_obj is not None else None
     # The map selected (it's what's flown): its scaling config applied first, as the add-on does on a click
     export_common.apply_scaling_config(obj)
@@ -175,6 +179,37 @@ def fractal_of(obj, fractal, endless):
     }
 
 
+def copies_of(home):
+    """A map made of copies of itself (see the module's docstring): what the host's ErCopies flies and draws, the drone's
+    camera where it starts (the home piece's units, in its axes)"""
+    camera_obj = bpy.context.scene.camera or bpy.data.objects.get("Drone_Camera")
+    if camera_obj is None:
+        raise SystemExit(f"{home.name}: no camera in the scene, so no place to start from")
+    rules = copies_design.rules_of(home)
+    # The map selected (it's what's flown): its scaling config applied first, as the add-on does on a click
+    export_common.apply_scaling_config(home)
+    data = {
+        "format": 1,
+        "kind": "copies",
+        "name": home.name,
+        "rules": rules,
+        # The map's origin is the home piece's, and its unit the piece's
+        "center": ["0", "0", "0"],
+        "unit": 1.0,
+        "camera": floats(home.matrix_world.inverted() @ camera_obj.matrix_world.translation),
+        "sky": export_common.sky(home.matrix_world),
+        "config": export_common.config_json(home.get("scaling_config")),
+        "configs": export_common.configs(home.matrix_world),
+        "scene": export_common.scene_settings(),
+        "rig": export_common.rig(home.matrix_world),
+    }
+    control = data["scene"].get("control_settings", {})
+    if rules["endless"] and control.get("auto_scale_max_at_start"):
+        print(f"EXPORT {home.name}: endless, and Max Distance From the Start is on: the drone grows no bigger than it "
+              "starts, so it can't climb out")
+    return data
+
+
 def main():
     arguments = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     out = arguments[0]
@@ -187,6 +222,7 @@ def main():
     endless = importlib.import_module(PACKAGE + ".endless")
     named = bpy.data.objects.get(name) if name is not None else None
     surfaces = [o for o in bpy.data.objects if o.get(surface.PROPERTY) is not None]
+    homes = copies_design.homes()
     fractals = [o for o in bpy.data.objects if fractal.is_fractal(o)]
     if (named is not None and fractal.is_fractal(named)) or (name is None and not surfaces and fractals):
         obj = named or fractals[0]
@@ -200,6 +236,19 @@ def main():
               f"{len(data['endless']['fractal']['kept'])} kept digits, {len(shapes['closed']['faces'])} closed and "
               f"{len(shapes['middle']['faces'])} middle faces, anchor {data['anchor']}, {os.path.getsize(out)} bytes")
         return
+    if (named is not None and copies_design.is_home(named)) or (name is None and not surfaces and homes):
+        data = copies_of(named or homes[0])
+        if not out.endswith(".copies.json"):
+            print(f"EXPORT {data['name']}: a map of copies is told by its name's .copies.json (main.gd), not {out}")
+        with open(out, "w") as f:
+            json.dump(data, f)
+        kinds = data["rules"]["kinds"]
+        print(f"EXPORT {data['name']}: {len(kinds)} kinds ({', '.join(kinds)}), "
+              f"{sum(len(kind['copies']) for kind in kinds.values())} copies, "
+              f"{sum(len(kind['solids']) for kind in kinds.values())} solids, "
+              f"{'endless' if data['rules']['endless'] else 'the home piece the biggest'}, seed {data['rules']['seed']}, "
+              f"{os.path.getsize(out)} bytes")
+        return
     ss = importlib.import_module(PACKAGE + ".surface_substitution")
     cells = importlib.import_module(PACKAGE + ".surface_cells")
     substitution = importlib.import_module(PACKAGE + ".substitution")
@@ -207,8 +256,10 @@ def main():
     tiling = importlib.import_module(PACKAGE + ".tiling")
     parts = importlib.import_module(PACKAGE + ".parts")
     if name is None:
-        maps = [o for o in bpy.data.objects if o.get(surface.PROPERTY) is not None]
-        name = min(maps, key=surface.is_substitution).name
+        if not surfaces:
+            raise SystemExit("EXPORT: no surface map or endless fractal in this file (export_scene.py takes a scene of "
+                             "plain objects, export_earth.py an Earth map)")
+        name = min(surfaces, key=surface.is_substitution).name
     obj = bpy.data.objects[name]
     world = surface.world_of(obj)
     top = world.topology
@@ -246,7 +297,7 @@ def main():
          "counts": ints(counts), "edges": ints(motif.edges[kind]), "paints": ints(motif.paints[kind])}
         for kind, (polygons, counts) in motif.bars.items()]
     floor_color, outline_color, share, palette, paints = ss.colors_of(obj)
-    camera_obj = bpy.context.scene.camera or bpy.data.objects.get("Drone_Camera")
+    camera_obj = export_common.start_camera()
     camera = surface.map_point(obj, camera_obj.matrix_world.translation) if camera_obj is not None else None
     fade = list(ss.setting(obj, "fade") or [])[:2]
     # The map selected (it's what's flown): its scaling config applied first, as the add-on does on a click

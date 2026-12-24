@@ -451,8 +451,7 @@ class Topology:
     face's parameters moves its point (sigma_lo, sigma_hi), and each face's color. Any number of faces may meet at a
     corner, and quads and triangles may share an edge: both split it into k alike.
 
-    From a Blender mesh, or without one from positions (float64, (vertices, 3)) and faces (vertex index tuples): the
-    icosahedron sphere's 20 faces, whose keys and neighbors its 3D parts use (parts_ico.py), its places not.
+    From a Blender mesh, or without one from positions (float64, (vertices, 3)) and faces (vertex index tuples).
 
     Sent to a build process once and named by key in each build's arguments after that (background.py: shared_by_key,
     shared_data(), from_shared()): it and its chart's trees are far bigger than any build's own data."""

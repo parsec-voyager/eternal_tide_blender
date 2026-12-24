@@ -29,6 +29,8 @@ private-details check; never `git push --no-verify`.
   generally, a loose script nothing imports may be one the user runs by hand: ask about that file by name rather than
   folding it into a list of dead code.
 - Godot's ports behave exactly as the add-on's features do; improvements are proposals to the user.
+- Every sound is off until the pilot picks one (the user's, 23 December 2026). A scene saves its Drone Sound as a
+  number (`sound.py`'s `SLOTS`): the numbers never change, so a choice once made stays.
 - `docs/`: [docs/testing.md](docs/testing.md) (what to run for a change, the flight harness, Fly by the Core,
   measuring Blender's frame time, controllers, the harness's gaps), [docs/maps.md](docs/maps.md) (building and
   editing maps, keeping the user's changes, mass changes, loops and wraps without a jump, drivers, sky and fog) and
@@ -47,7 +49,8 @@ private-details check; never `git push --no-verify`.
   `blender_manifest.toml`, an install, and the tests below.
 - Add-on releases (the public download page) are prepared in full as GitHub drafts (`gh release create vX.Y.Z
   --draft`, the zips from `tools/build_release.sh`, notes, the manifest bumped); the user reviews and publishes: a
-  public release is a build they have flown.
+  public release is a build they have flown. The zips hold only what git tracks and the listed wheels. None is public
+  since 24 December 2026: with the next one, the README's Install offers its zips again.
 
 ## Testing in Blender
 
@@ -67,7 +70,7 @@ is in [docs/testing.md](docs/testing.md).
 - A core version also gets `tools/core_flight_check.py` (Fly by the Core against the add-on's own flight: its
   scenarios, and its map dives by name).
 - `tools/flight_sim.py` flies the real operator's tick headless, at the user's settings; always `--addon working`.
-- A change to `bridge.py`, `design.py` or `tools/bridge.py`: `tools/bridge_check.py` (half a minute, a Blender window).
+- A change to `bridge.py`, `design.py` or `tools/bridge.py`: `tools/bridge_check.py` (a minute, a Blender window).
 - Flying (`er.fly`) needs the Blender window, a viewport and a game controller, so it can't run headless.
 
 ## Working with Blender
@@ -105,9 +108,9 @@ drivers, sky and fog) is in [docs/maps.md](docs/maps.md).
 - Mass map changes: an idempotent edit file run by `tools/batch_update.py <edit.py>` (a dry run first, reported, then
   `--save` once the user approves).
 - The user edits the maps built for them: never overwrite their changes. Builds keep a snapshot and carry the user's
-  settings across (`~/blender_scripts/user_settings.py`); ask first.
+  settings across (`tools/map_builds/user_settings.py`); ask first.
 - The user owns the maps' design: show changes as they happen, in small visible steps, and confirm a look before
-  building it. Headless builds call `iteration_log.snapshot()` (`~/blender_scripts/iteration_log.py`) at the end of
+  building it. Headless builds call `iteration_log.snapshot()` (`tools/map_builds/iteration_log.py`) at the end of
   every iteration, so the user can watch the process.
 - `~/blender_tests` holds only what tests need or what shows the code's features: delete flight frames and debug
   dumps once read (never data `.npy` files, such as the Earth's tile indexes); confirm before deleting superseded
