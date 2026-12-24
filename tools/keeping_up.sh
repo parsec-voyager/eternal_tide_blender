@@ -51,7 +51,10 @@ for map in "$@"; do
     name=${map:t:r}
     for mode in $modes; do
         plan=$out/${name}_$mode.json
-        $BLENDER -b $map --factory-startup --python tools/dive_back_plan.py -- $plan $dive $back $mode > $out/${name}_$mode.plan.out 2>&1
+        # (on the same core as the flights: the plan reads the map with the repo's add-on, which may need a newer one than
+        # is installed)
+        $core $BLENDER -b $map --factory-startup $system --python tools/dive_back_plan.py -- $plan $dive $back $mode \
+            > $out/${name}_$mode.plan.out 2>&1
         if [[ ! -s $plan ]]; then
             echo "== $name $mode: no plan ($(grep dive_back_plan $out/${name}_$mode.plan.out | tail -1))"
             continue

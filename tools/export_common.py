@@ -27,6 +27,13 @@ def addon(name):
     return importlib.import_module(f"{PACKAGE}.{name}")
 
 
+def start_camera():
+    """The camera an exported flight starts from: the drone's, as in the add-on; in a file with no drone, the scene's (a
+    new file's scene has a camera of its own besides the drone's); None with neither"""
+    scene = bpy.context.scene
+    return scene.drone_rig.camera or bpy.data.objects.get("Drone_Camera") or scene.camera
+
+
 def apply_scaling_config(obj):
     """The object's scaling config (its "scaling_config") applied to the scene's settings as the add-on applies it on a
     click (FlightFeatures.set_scaling_config(): the keys it has, degrees and all), in memory only: the exporters never
