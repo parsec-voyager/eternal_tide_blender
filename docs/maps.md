@@ -18,7 +18,8 @@ are in [AGENTS.md](../AGENTS.md); this is the detail.
     prototype, `mandelbrot_floor.py`) and `build_maelstrom.py`.
   - The source meshes: `generate_meshes.py` (Penrose; `rhomb_mesh.py`, `ring_map.py`), `darb_mesh.py` (Darb-i Imam),
     `plane_mesh.py` (the endless planes) and `layout_shapes.py` (the pretzel and the knot). The first two need scipy,
-    which Blender's Python hasn't: run them with `~/blender_tests/penrose_surface/venv/bin/python`.
+    which Blender's Python hasn't: run them with `~/blender_tests/penrose_surface/venv/bin/python`. The two tilings'
+    exact rules are in `tiling_rules/`.
   - `build_surface_map.py`, `build_sphere_map.py`, `build_penrose_map.py` and `build_darb_map.py` are still beside their
     maps, `~/blender_tests/<map>/`: they come here once each works with the maps' move onto the engine.
 - Beside them, what every build shares: `user_settings.py` (the user's changes kept across rebuilds),
