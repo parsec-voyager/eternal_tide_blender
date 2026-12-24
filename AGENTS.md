@@ -48,7 +48,8 @@ private-details check; never `git push --no-verify`.
   `blender_manifest.toml`, an install, and the tests below.
 - Add-on releases (the public download page) are prepared in full as GitHub drafts (`gh release create vX.Y.Z
   --draft`, the zips from `tools/build_release.sh`, notes, the manifest bumped); the user reviews and publishes: a
-  public release is a build they have flown.
+  public release is a build they have flown. The zips hold only what git tracks and the listed wheels. None is public
+  since 24 December 2026: with the next one, the README's Install offers its zips again.
 
 ## Testing in Blender
 
