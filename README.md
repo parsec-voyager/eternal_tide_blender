@@ -119,4 +119,4 @@ The brake is very handy when flying in zero gravity. When the brake is active, i
 
 ### License
 
-Eternal Tide is free software under the GNU General Public License, version 3 or later (LICENSE), as Blender add-ons are: they run on Blender's Python API, which is covered by Blender's own GPL. The Eternal Tide core it flies on is MIT licensed. The drone sounds are the add-on's own, synthesized by tools/make_sounds.py, which makes them again.
+Eternal Tide is free software under the GNU General Public License, version 3 or later (LICENSE), as Blender add-ons are: they run on Blender's Python API, which is covered by Blender's own GPL. It began as a modified copy of DroneCam 2.3.0, copyright 2025 Arthur Blaquart, licensed under the GPL 3.0; little of that code is left, and what is stays its author's. The Eternal Tide core it flies on is MIT licensed. The drone sounds are the add-on's own, synthesized by tools/make_sounds.py, which makes them again.
