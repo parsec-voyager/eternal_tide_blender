@@ -14,8 +14,7 @@ isn't in Q(sqrt 5)). xy_float() turns them into floats accurate to the last bit 
 a tile's place a few units from the map's origin is written with thousand-bit coefficients that cancel, and plain float
 arithmetic would make it garbage. The Ammann-Beenker prototype's exact.py (~/blender_tests/substitution) is the N = 8
 original; the girih prototype's test_penrose.py (~/blender_tests/girih) checks this agrees with it. Used by
-substitution.py's endless girih floors (penrose.py, darb_imam.py), and with the Q(sqrt 5) numbers below by the Penrose
-surface maps (surface_substitution.py, parts_substitution.py).
+the rules beside it (penrose.py, darb_imam.py), and with the Q(sqrt 5) numbers below by plane_mesh.py.
 """
 
 import functools

@@ -7,26 +7,26 @@ Keep Drone at Origin), is
 
     c = center + units * (p - anchor)
 
-Where the floor is in the complex plane is kept exactly, like an endless map's anchor (see endless.py): center in
-fixed point Python integers, with as many bits as the zoom needs, anchor a point of the floor near the drone, and units
-(complex units per meter) as a mantissa and an exponent. Every loop the drone makes, about whatever point, scales the
-floor's mapping by the loop factor about the same point (loop(), from ER_OT_Fly.loop_scale()): the set isn't
-self-similar, so only that keeps the view the same through a loop. The anchor moves to the loop's pivot, so the drone
-is never far from it and its distance from it always fits a float64.
+Where the floor is in the complex plane is kept exactly, like an endless map's anchor (see endless.py), by the core
+(eternal_return_core's MandelbrotPlace): center in fixed point, with as many bits as the zoom needs, anchor a point of
+the floor near the drone, and units (complex units per meter) as a mantissa and an exponent. Every loop the drone makes,
+about whatever point, scales the floor's mapping by the loop factor about the same point (loop(), from
+ER_OT_Fly.loop_scale()): the set isn't self-similar, so only that keeps the view the same through a loop. The anchor
+moves to the loop's pivot, so the drone is never far from it and its distance from it always fits a float64.
 
 Drawing (a viewport draw handler, so in Solid and Rendered mode alike): each pixel's c is a reference point's plus a
 small offset. The GPU iterates, in float32, only how far the pixel's orbit is from the reference orbit (perturbation,
-with Zhuoran's rebasing), and the reference orbit is iterated here exactly, in fixed point with enough bits for the
-zoom, a chunk a frame. A search keeps looking for a longer-lived reference near the drone, iterating its candidates
-as offsets from the current reference.
+with Zhuoran's rebasing), and the core iterates the reference orbit exactly (its MandelbrotOrbit), in fixed point with
+enough bits for the zoom, a chunk a frame. A search keeps looking for a longer-lived reference near the drone, iterating
+its candidates as offsets from the current reference.
 
 Deep down, a pixel's offset from the reference is far smaller than float32's smallest number, about 1e-38: the GPU gets
 the offsets in units of about the view's size instead (2^scaleExponent), and keeps each pixel's offset from the
 reference orbit scaled, with an exponent of its own, until it's grown big enough to be a float32 by itself. And the
 deeper, the more iterations a pixel needs: while a pixel's offset is tiny next to the reference orbit, advancing it is
 all but linear, so many iterations combine into one jump, which the GPU takes from tables (skip-ahead, bilinear
-approximation, see bla_tables()). The CPU's float64 offsets (the search, the tables, the reference's distance) run out
-at a zoom of about 1e300.
+approximation, the core's skip_tables()). The CPU's float64 offsets (the search, the tables, the reference's distance)
+run out at a zoom of about 1e300.
 
 The map's object is a plane mesh at the floor, displayed as its bounds (drawn, it fought the floor for depth): what auto
 scale measures to, in mesh mode, so loops happen about the point under the drone. A click that hits nothing while the
@@ -44,7 +44,8 @@ The object's custom properties:
 - smooth_filaments: tell those filaments by the distance estimate (smooth, about a quarter slower) rather than by how
   fast the iteration count climbs across a pixel (in 2 x 2 pixel blocks); down to zooms of about 1e28, past which
   the distance estimate's derivative overflows a float32
-- skip_ahead: jump many iterations at once while a pixel's orbit stays close to the reference's (see bla_tables())
+- skip_ahead: jump many iterations at once while a pixel's orbit stays close to the reference's (the core's
+  skip_tables())
 - resolution: the share of the view's pixels, across and down, the set is worked out at, scaled up to the view
 - auto_resolution: lower the resolution while frames miss the display's refresh, and raise it back up to resolution
   once they've kept up for a while (auto_resolution.py)
@@ -53,7 +54,6 @@ The object's custom properties:
 
 import math
 import time
-from fractions import Fraction
 
 import blf
 import bpy
@@ -61,6 +61,9 @@ import gpu
 import numpy as np
 from gpu_extras.batch import batch_for_shader
 from mathutils import Vector
+
+# The engine in Rust (the eternal_return_core wheel's, which the add-on ships)
+from eternal_return_core import _native
 
 try:
     from . import auto_resolution
@@ -77,15 +80,6 @@ CAMERA_NAME = "Drone_Camera"
 # The drone rig, which a click may select without having hit the map
 RIG_NAMES = {"Drone", "Drone_Camera", "clip_end"}
 
-# Fixed point bits beyond what the zoom needs (a pixel is about 1/1000 of the view under the drone): the center has
-# CENTER_MARGIN, a reference orbit ORBIT_MARGIN, which also covers its rounding errors growing along the orbit
-CENTER_MARGIN = 80
-ORBIT_MARGIN = 64
-# A reference whose orbit's bits fall within this many of what the zoom needs is replaced at once
-ORBIT_MIN_MARGIN = 16
-# Reference orbit iterations per frame, in fixed point Python integers (about 0.6 ms per 1000 at 160 bits)
-ORBIT_STEPS = 2000
-
 # The reference orbit is a texture this many texels wide, one complex number per texel
 ORBIT_WIDTH = 1024
 # Escaping beyond this radius (squared) rather than 2 makes the smooth iteration count smooth
@@ -97,26 +91,9 @@ PULL = 0.99
 EXTINCTION = (0.349, 0.256, 0.179)
 # Fully fogged beyond this many fog distances (red is down to 1e-4 there), so those pixels skip the set
 FOG_CUTOFF = 9.0 * max(EXTINCTION)
-# The reference search: candidates in a disk this many drone heights across around the point below the drone, and
-# iterations per frame it spends on them
-SEARCH_CANDIDATES = 64
-SEARCH_RADIUS = 8.0
-SEARCH_STEPS = 250
-# A new search for a better reference starts once the drone has moved SEARCH_MOVE heights or zoomed SEARCH_ZOOM times
-# since the last (or at once, if the reference has to go): a dive changes the zoom by 10% every few frames, and a
-# search every frame cost 3.6 ms of each
-SEARCH_MOVE = 4.0
-SEARCH_ZOOM = 2.0
-# A reference further than REFERENCE_REACH drone heights from the point below the camera is searched away from, and one
-# further than REFERENCE_LIMIT is replaced at once: a pixel's offset from it, in float32, would blur the view
-REFERENCE_REACH = 30.0
-REFERENCE_LIMIT = 200.0
-# Skip-ahead (bilinear approximation): a jump is taken while the orbit's offset from the reference is small enough that
-# its square, the part a jump leaves out, is under BLA_EPSILON of the rest (2^-22: as close as float32 rounding
-# leaves plain iterations). The tables hold for offsets of the pixel's c from the reference's up to BLA_NEAR drone
-# heights (the floor near the camera, where iteration counts are highest), with room for the view to zoom out twice as
-# far before they're rebuilt.
-BLA_EPSILON = 2.0 ** -22
+# The skip-ahead tables (the core's skip_tables()) hold for offsets of the pixel's c from the reference's up to BLA_NEAR
+# drone heights (the floor near the camera, where iteration counts are highest), with room for the view to zoom out
+# twice as far before they're rebuilt. Its textures are BLA_WIDTH texels wide.
 BLA_NEAR = 40.0
 BLA_WIDTH = 1024
 # Offsets are scaled on the GPU while 2^scaleExponent is under 2^SCALED_BELOW (float32 holds down to about 2^-126)
@@ -255,8 +232,8 @@ void main()
                 // log2 of the offset's size (unscaled), what the tables' radii are kept as: only worked out here, as
                 // the plain iterations at an orbit's end are most of the work
                 float logSize = scaled ? log2_size(dS) + float(scaleExponent + k) : log2_size(d);
-                // Skip-ahead (see bla_tables()): the biggest jump of 2, 4, 8, ... iterations from m whose table entry
-                // holds for an offset this size, within the iterations left. Jumps of 2^j start at m = 1 + i 2^j,
+                // Skip-ahead (the core's skip_tables()): the biggest jump of 2, 4, 8, ... iterations from m whose table
+                // entry holds for an offset this size, within the iterations left. Jumps of 2^j start at m = 1 + i 2^j,
                 // so only those up to the trailing zeros of m - 1 start here. A jump is
                 // d -> A d + B dc, on whichever form the offset is in.
                 int first = m - 1;
@@ -399,104 +376,35 @@ void main()
 """
 
 
-# ----- exact numbers: complex fixed point, (re, im, bits) for (re + i im) / 2^bits -----
-
-def to_float(value, bits):
-    """value / 2^bits as a float, for an integer of any size"""
-    shift = max(0, value.bit_length() - 60)
-    return math.ldexp(float(value >> shift), shift - bits)
-
-
-def with_bits(value, bits, new_bits):
-    """value / 2^bits in new_bits fixed point, rounded to nearest"""
-    if new_bits >= bits:
-        return value << (new_bits - bits)
-    shift = bits - new_bits
-    return (value + (1 << (shift - 1))) >> shift
-
-
-def exact_difference(a, b):
-    """a - b, both (re, im, bits), as a complex float: small numbers, like an offset from a reference"""
-    bits = max(a[2], b[2])
-    re = with_bits(a[0], a[2], bits) - with_bits(b[0], b[2], bits)
-    im = with_bits(a[1], a[2], bits) - with_bits(b[1], b[2], bits)
-    return complex(to_float(re, bits), to_float(im, bits))
-
-
-def exact_difference_scaled(a, b, exponent):
-    """a - b, both (re, im, bits), in units of 2^exponent, as a complex float: an offset at any depth"""
-    bits = max(a[2], b[2])
-    re = with_bits(a[0], a[2], bits) - with_bits(b[0], b[2], bits)
-    im = with_bits(a[1], a[2], bits) - with_bits(b[1], b[2], bits)
-    return complex(to_float(re, bits + exponent), to_float(im, bits + exponent))
-
-
-def exact_plus(a, offset):
-    """a, (re, im, bits), plus a complex float offset, exactly (an offset is a binary fraction), rounded to a's bits"""
-    scale = 1 << a[2]
-    return (a[0] + round(Fraction(offset.real) * scale), a[1] + round(Fraction(offset.imag) * scale), a[2])
-
-
-def needed_bits(units_per_height):
-    """The bits that tell apart points 1/1000 of a view apart, under the drone, at units_per_height"""
-    return max(0, math.ceil(-math.log2(units_per_height))) + 10
-
+# ----- the mapping -----
 
 class Mapping:
-    """Where the floor is in the complex plane, exactly (see the module's docstring): c at map point p is
-    center + units * (p - anchor), center exact, anchor a float64 point near the drone, units = mantissa 2^exponent"""
+    """Where the floor is in the complex plane (see the module's docstring), read from the map's object and written
+    back: the core's MandelbrotPlace works it out"""
 
     def __init__(self, obj):
-        re, im, bits = obj[CENTER].split()
-        self.center = (int(re, 16), int(im, 16), int(bits))
-        self.anchor = tuple(obj[ANCHOR])
-        mantissa, exponent = obj[SCALE].split()
-        self.mantissa, self.exponent = float(mantissa), int(exponent)
+        self.place = _native.MandelbrotPlace(obj[CENTER], tuple(obj[ANCHOR]), obj[SCALE])
         self.version = obj.get(VERSION, 0)
 
     @staticmethod
     def write_new(obj, center, units_per_meter, anchor=(0.0, 0.0)):
         """Give obj a mapping: center a complex float (exact as a binary fraction), units_per_meter a float"""
-        mantissa, exponent = math.frexp(units_per_meter)
-        bits = CENTER_MARGIN + max(0, math.ceil(-math.log2(units_per_meter)))
-        exact = exact_plus((0, 0, bits), center)
-        obj[CENTER] = f"{exact[0]:#x} {exact[1]:#x} {bits}"
-        obj[ANCHOR] = anchor
-        obj[SCALE] = f"{mantissa!r} {exponent}"
-        obj[VERSION] = obj.get(VERSION, 0) + 1
-
-    def units(self):
-        """Complex units per meter, as a float (0 past float64's range)"""
-        return math.ldexp(self.mantissa, self.exponent)
-
-    def log2_units(self):
-        return math.log2(self.mantissa) + self.exponent
-
-    def c_at(self, map_point):
-        """The exact c at a map point, (re, im, bits). The offset from the anchor is units times a float64 distance:
-        exact as a fraction, rounded to the center's bits."""
-        dx, dy = map_point[0] - self.anchor[0], map_point[1] - self.anchor[1]
-        scale = Fraction(self.mantissa) * (Fraction(2) ** (self.exponent + self.center[2]))
-        re, im, bits = self.center
-        return re + round(scale * Fraction(dx)), im + round(scale * Fraction(dy)), bits
+        center = complex(center)
+        write_place(obj, _native.MandelbrotPlace.made((center.real, center.imag), units_per_meter, anchor))
 
     def loop(self, k, pivot):
         """The drone was scaled by k about pivot (a map point): scale the mapping by k about it too"""
-        center = self.c_at(pivot)
-        mantissa, exponent = math.frexp(self.mantissa / k)
-        self.mantissa, self.exponent = mantissa, self.exponent + exponent
-        # Bits for the new scale, growing as the drone dives and shrinking as it climbs
-        bits = CENTER_MARGIN + max(0, math.ceil(-self.log2_units()))
-        self.center = (with_bits(center[0], center[2], bits), with_bits(center[1], center[2], bits), bits)
-        self.anchor = (float(pivot[0]), float(pivot[1]))
+        self.place = self.place.looped(k, pivot)
 
     def save(self, obj):
-        re, im, bits = self.center
-        obj[CENTER] = f"{re:#x} {im:#x} {bits}"
-        obj[ANCHOR] = self.anchor
-        obj[SCALE] = f"{self.mantissa!r} {self.exponent}"
-        self.version = obj.get(VERSION, 0) + 1
-        obj[VERSION] = self.version
+        self.version = write_place(obj, self.place)
+
+
+def write_place(obj, place):
+    """A MandelbrotPlace as obj's properties. Returns their new version"""
+    obj[CENTER], obj[ANCHOR], obj[SCALE] = place.texts()
+    obj[VERSION] = obj.get(VERSION, 0) + 1
+    return obj[VERSION]
 
 
 # ----- the map's object and its mapping -----
@@ -560,174 +468,57 @@ def select_floor_if_looking_at_it(scene, camera):
     bpy.context.view_layer.objects.active = obj
 
 
-# ----- reference orbits -----
-
-class OrbitJob:
-    """The orbit of 0 under z -> z^2 + c for an exact c, in fixed point of `precision` bits, a chunk at a time, until it
-    escapes (|z| > 2) or reaches limit iterations. The values, as complex floats, are all the GPU needs: offsets from
-    them are small next to them."""
-
-    def __init__(self, c, precision, limit):
-        self.c = (with_bits(c[0], c[2], precision), with_bits(c[1], c[2], precision), precision)
-        self.precision = precision
-        self.limit = limit
-        self.values = [0j]
-        self.zr = self.zi = 0
-        self.escaped = False
-        self.done = False
-
-    def step(self, count):
-        """Iterate up to count more; True once done"""
-        if self.done:
-            return True
-        p = self.precision
-        cr, ci, zr, zi = self.c[0], self.c[1], self.zr, self.zi
-        four = 4 << p
-        values = self.values
-        for _ in range(count):
-            if len(values) > self.limit:
-                self.done = True
-                break
-            zr2, zi2 = (zr * zr) >> p, (zi * zi) >> p
-            # The last value escaped: it stays in the orbit, where a pixel that outlasts it rebases
-            if len(values) > 1 and zr2 + zi2 > four:
-                self.escaped = self.done = True
-                break
-            zr, zi = zr2 - zi2 + cr, ((zr * zi) >> (p - 1)) + ci
-            values.append(complex(to_float(zr, p), to_float(zi, p)))
-        self.zr, self.zi = zr, zi
-        return self.done
-
-
-class Search:
-    """Looks for a better reference point, a few iterations a frame: the candidate in a disk around the point below the
-    drone whose orbit lasts longest. Every pixel whose orbit outlasts the reference's has to go on from its start in
-    plain float32, which loses the view's detail at depth, so the reference wants to be as close to the set as can be
-    found. The candidates are iterated as offsets from the current reference's orbit, in float64, with rebasing, so the
-    search works at any depth."""
-
-    def __init__(self, orbit, center, radius, iterations):
-        # A sunflower spiral fills the disk evenly, the center first
-        k = np.arange(SEARCH_CANDIDATES)
-        spiral = np.sqrt(k / SEARCH_CANDIDATES) * np.exp(1j * k * math.pi * (3.0 - math.sqrt(5.0)))
-        self.offsets = center + radius * spiral
-        self.orbit = orbit
-        self.d = np.zeros(SEARCH_CANDIDATES, complex)
-        self.m = np.zeros(SEARCH_CANDIDATES, int)
-        self.alive = np.ones(SEARCH_CANDIDATES, bool)
-        self.count = np.full(SEARCH_CANDIDATES, iterations)
-        self.n = 0
-        self.iterations = iterations
-
-    def step(self, steps):
-        """Iterate up to steps more. Returns the best candidate's offset from the reference once done, else None."""
-        orbit, last = self.orbit, len(self.orbit) - 1
-        for _ in range(steps):
-            if self.n >= self.iterations or not self.alive.any():
-                return self.offsets[int(np.argmax(self.count))]
-            z_ref = orbit[np.minimum(self.m, last)]
-            self.d = np.where(self.alive, 2.0 * z_ref * self.d + self.d * self.d + self.offsets, self.d)
-            self.m += self.alive
-            self.n += 1
-            z = orbit[np.minimum(self.m, last)] + self.d
-            r2 = z.real ** 2 + z.imag ** 2
-            escaped = self.alive & (r2 > 4.0)
-            self.count[escaped] = self.n
-            self.alive &= ~escaped
-            rebase = self.alive & ((r2 < self.d.real ** 2 + self.d.imag ** 2) | (self.m >= last))
-            self.d[rebase] = z[rebase]
-            self.m[rebase] = 0
-        return None
-
-
-def bla_tables(orbit, c_max):
-    """Skip-ahead tables for a reference orbit (bilinear approximation, after Zhuoran and Claude Heiland-Allen). From
-    reference index m, an offset d steps to 2 Z_m d + d^2 + dc; leaving out d^2 it's A d + B dc, A = 2 Z_m and B = 1,
-    close enough while |d| < R = BLA_EPSILON |A|. Two jumps in a row merge into one, A = A2 A1, B = A2 B1 + B2, which
-    holds while d holds for the first and its result, at most |A1| |d| + |B1| |dc|, for the second:
-    R = min(R1, (R2 - |B1| c_max) / |A1|), for every dc up to c_max. Level k's jumps are 2^k iterations, starting at
-    m = 1 + j 2^k, made from level k - 1's in pairs.
-
-    The radii span every depth, so they're kept as log2. Returns the levels packed for the shader, level k at
-    2N - 2N / 2^k (N the power of 2 at or above the single steps' count), as an RGBA32F array (A, B) and an R32F one
-    (log2 R), BLA_WIDTH wide; the counts; and the biggest radius of a jump (level 1), past which no jump holds. None
-    if the orbit is too short."""
-    Z = np.asarray(orbit, complex)
-    count = len(Z) - 2
-    if count < 2:
-        return None
-    A = 2.0 * Z[1:count + 1]
-    levels = [(A, np.ones(count, complex), BLA_EPSILON * np.abs(A))]
-    while len(levels[-1][0]) >= 2:
-        A, B, R = levels[-1]
-        half = len(A) // 2
-        A1, B1, R1 = A[0:2 * half:2], B[0:2 * half:2], R[0:2 * half:2]
-        A2, B2, R2 = A[1:2 * half:2], B[1:2 * half:2], R[1:2 * half:2]
-        with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
-            R_ = np.minimum(R1, np.maximum(0.0, (R2 - np.abs(B1) * c_max) / np.abs(A1)))
-            A_ = A2 * A1
-            B_ = A2 * B1 + B2
-        # Past float32 in the texture, or nonsense: no jump
-        bad = ~(np.isfinite(R_) & np.isfinite(A_) & np.isfinite(B_)) | (np.abs(A_) > 1e30) | (np.abs(B_) > 1e30)
-        R_[bad], A_[bad], B_[bad] = 0.0, 0.0, 0.0
-        levels.append((A_, B_, R_))
-    span = 2 * (1 << (count - 1).bit_length())
-    rows = (span + BLA_WIDTH - 1) // BLA_WIDTH
-    ab = np.zeros((rows * BLA_WIDTH, 4), np.float32)
-    log_r = np.full(rows * BLA_WIDTH, -1.0e30, np.float32)
-    for k, (A, B, R) in enumerate(levels):
-        start = span - (span >> k)
-        ab[start:start + len(A)] = np.stack([A.real, A.imag, B.real, B.imag], 1)
-        with np.errstate(divide='ignore'):
-            log_r[start:start + len(A)] = np.maximum(np.log2(R), -1.0e30)
-    first = levels[1][2] if len(levels) > 1 else np.zeros(1)
-    max_log_r = float(np.log2(first.max())) if first.max() > 0.0 else -1.0e30
-    return {"ab": ab, "log_r": log_r, "rows": rows, "count": count, "span": span, "levels": len(levels),
-            "max_log_r": max_log_r}
-
+# ----- the reference orbit -----
 
 class Reference:
-    """A finished reference orbit: its exact c, its values, and their texture once drawn"""
+    """The reference orbit the core keeps near the drone (its MandelbrotOrbit), and its textures"""
 
-    def __init__(self, job, units_per_height):
-        self.c = job.c
-        self.precision = job.precision
-        self.orbit = np.array(job.values, complex)
-        self.length = len(self.orbit)
-        self.escaped = job.escaped
-        self.units_per_height = units_per_height
-        self.bla = None        # skip-ahead tables (see bla_tables()), for c_max at a units per height
-        self.rows = (self.length + ORBIT_WIDTH - 1) // ORBIT_WIDTH
-        self.data = np.zeros((self.rows * ORBIT_WIDTH, 2), np.float32)
-        self.data[:self.length, 0], self.data[:self.length, 1] = self.orbit.real, self.orbit.imag
+    def __init__(self):
+        self.orbit = _native.MandelbrotOrbit()
+        self.length = 0        # the orbit's values (0: none yet)
+        self.forget_textures()
+
+    def forget_textures(self):
         self._texture = None
+        self.bla = None        # skip-ahead tables (the core's skip_tables()), for c_max at a units per height
+
+    def update(self, place, below, units_per_height, max_iterations):
+        """A frame's work on it, below the map point under the drone"""
+        if self.orbit.update(place, below, units_per_height, max_iterations):
+            self.length = self.orbit.length
+            self.forget_textures()
 
     def texture(self):
         # Made where there's a GPU context, when first drawn
         if self._texture is None:
-            buffer = gpu.types.Buffer('FLOAT', self.data.size, self.data.ravel())
-            self._texture = gpu.types.GPUTexture((ORBIT_WIDTH, self.rows), format='RG32F', data=buffer)
+            self._texture = texture_of(self.orbit.values(ORBIT_WIDTH), ORBIT_WIDTH, 2)
         return self._texture
 
     def update_bla(self, units_per_height):
         """Skip-ahead tables for offsets up to BLA_NEAR heights at twice this view's scale, rebuilt once the view has
         zoomed a factor of 2 either way (zoomed in, they'd hold, but jump less than they could)"""
-        bla = self.bla
-        if bla is not None and 0.5 < units_per_height / bla["units_per_height"] < 2.0:
+        if self.bla is not None and 0.5 < units_per_height / self.bla["units_per_height"] < 2.0:
             return
         c_max = 2.0 * BLA_NEAR * units_per_height
-        self.bla = bla_tables(self.orbit, c_max) or {"levels": 0}
-        self.bla.update({"units_per_height": units_per_height, "c_max": c_max, "textures": None})
+        self.bla = {"units_per_height": units_per_height, "c_max": c_max, "levels": 0, "textures": None}
+        tables = self.orbit.skip_tables(c_max)
+        if tables is not None:
+            ab, log_r, _rows, count, span, levels, max_log_r = tables
+            self.bla.update(ab=ab, log_r=log_r, count=count, span=span, levels=levels, max_log_r=max_log_r)
 
     def bla_textures(self):
         bla = self.bla
         if bla["textures"] is None:
-            size = (BLA_WIDTH, bla["rows"])
-            ab = gpu.types.Buffer('FLOAT', bla["ab"].size, bla["ab"].ravel())
-            log_r = gpu.types.Buffer('FLOAT', bla["log_r"].size, bla["log_r"])
-            bla["textures"] = (gpu.types.GPUTexture(size, format='RGBA32F', data=ab),
-                               gpu.types.GPUTexture(size, format='R32F', data=log_r))
+            bla["textures"] = (texture_of(bla["ab"], BLA_WIDTH, 4), texture_of(bla["log_r"], BLA_WIDTH, 1))
         return bla["textures"]
+
+
+def texture_of(floats, width, channels):
+    """A float32 texture of an array of floats, width texels wide"""
+    values = np.frombuffer(floats, np.float32)
+    return gpu.types.GPUTexture((width, len(values) // (width * channels)),
+                                format={1: 'R32F', 2: 'RG32F', 4: 'RGBA32F'}[channels],
+                                data=gpu.types.Buffer('FLOAT', len(values), values))
 
 
 # ----- drawing -----
@@ -847,65 +638,12 @@ class Floor:
         self.offscreens = {}       # by size, for the lower resolution pass
         self.values_buffer = None  # the shader's values for the last draw (see FLOOR_VALUES)
         self.auto = auto_resolution.AutoResolution()
-        self.reference = None
-        self.job = None            # the next reference's orbit, being iterated
-        self.job_needed = False    # the current reference can't stay (too far, short or imprecise), so take the next
-        self.search = None
-        self.searched = None       # where the last finished search was, so a still drone doesn't keep searching
+        self.reference = Reference()
         self.last_update = None
         self.max_iterations = DEFAULTS["iterations"]
         self.zoom_log10 = 0.0
 
     # ----- the reference orbit -----
-
-    def replace_now(self, below, units_per_height):
-        """A reference at the point below the drone, iterated all at once"""
-        job = OrbitJob(below, needed_bits(units_per_height) + ORBIT_MARGIN, self.max_iterations)
-        job.step(MAX_ITERATIONS + 1)
-        self.reference = Reference(job, units_per_height)
-        self.job = self.search = None
-        self.searched = None
-
-    def update_reference(self, below, units_per_height):
-        """Keep a reference near below (the exact c under the drone), searching for a better one all along"""
-        reference = self.reference
-        if reference is None:
-            self.replace_now(below, units_per_height)
-            return
-        from_reference = exact_difference(below, reference.c)
-        reach = abs(from_reference) / units_per_height
-        precision_left = reference.precision - needed_bits(units_per_height)
-        if reach > REFERENCE_LIMIT or precision_left < ORBIT_MIN_MARGIN:
-            self.replace_now(below, units_per_height)
-            return
-        # Too far, too short for the iterations the zoom needs now, or running low on bits: replace it as soon as the
-        # next one is ready
-        self.job_needed = (reach > REFERENCE_REACH or precision_left < ORBIT_MARGIN // 2
-                           or (not reference.escaped and reference.length - 1 < self.max_iterations))
-        if self.job is not None:
-            if self.job.step(ORBIT_STEPS):
-                candidate = Reference(self.job, units_per_height)
-                if self.job_needed or candidate.length >= reference.length:
-                    self.reference = candidate
-                self.job = None
-            return
-        if self.search is None:
-            if self.searched is not None and not self.job_needed:
-                c, units = self.searched
-                if (abs(exact_difference(below, c)) < SEARCH_MOVE * units
-                        and 1.0 / SEARCH_ZOOM < units_per_height / units < SEARCH_ZOOM):
-                    return
-            self.search = Search(reference.orbit, from_reference, SEARCH_RADIUS * units_per_height,
-                                 self.max_iterations)
-            self.searched = (below, units_per_height)
-        found = self.search.step(SEARCH_STEPS)
-        if found is not None:
-            self.search = None
-            # The reference's c in the new orbit's bits first, so the offset isn't rounded to the old ones
-            precision = needed_bits(units_per_height) + ORBIT_MARGIN
-            c = reference.c
-            base = (with_bits(c[0], c[2], precision), with_bits(c[1], c[2], precision), precision)
-            self.job = OrbitJob(exact_plus(base, complex(found)), precision, self.max_iterations)
 
     def update(self, scene, obj, mapping):
         """Once a frame, whichever view draws first"""
@@ -921,15 +659,15 @@ class Floor:
         height = location.z - obj.matrix_world.translation.z
         if height <= 0.0:
             return
-        units_per_height = mapping.units() * height
+        units_per_height = mapping.place.units() * height
         if units_per_height <= 0.0:
             return
         self.zoom_log10 = math.log10(SET_WIDTH / 2.0) - math.log10(units_per_height)
         self.max_iterations = int(min(MAX_ITERATIONS, setting(obj, "iterations")
                                       + setting(obj, "iterations_per_decade") * max(self.zoom_log10, 0.0)))
-        below = mapping.c_at((location.x + offset[0], location.y + offset[1]))
-        self.update_reference(below, units_per_height)
-        if self.reference is not None and setting(obj, "skip_ahead"):
+        self.reference.update(mapping.place, (location.x + offset[0], location.y + offset[1]), units_per_height,
+                              self.max_iterations)
+        if setting(obj, "skip_ahead"):
             self.reference.update_bla(units_per_height)
 
     # ----- resolution -----
@@ -942,7 +680,7 @@ class Floor:
     def draw(self, context, scene, obj, mapping):
         region_data = context.region_data
         self.update(scene, obj, mapping)
-        if self.reference is None:
+        if not self.reference.length:
             return
         self.auto.drawn(region_data.view_perspective == 'CAMERA', setting(obj, "resolution"),
                         setting(obj, "auto_resolution"))
@@ -952,7 +690,7 @@ class Floor:
         height = camera_location.z - obj.matrix_world.translation.z
         if height <= 0.0:
             return
-        units_per_height = mapping.units() * height
+        units_per_height = mapping.place.units() * height
         if units_per_height <= 0.0:
             return
         # The view and projection without the camera's translation: the floor is drawn from the camera, in camera
@@ -961,11 +699,12 @@ class Floor:
 
         # Offsets go to the GPU in units of 2^exponent, about the view's size under the drone (see the module's
         # docstring)
-        exponent = math.floor(mapping.log2_units() + math.log2(height))
-        units_scaled = math.ldexp(mapping.mantissa * height, mapping.exponent - exponent)
+        log2_units = mapping.place.log2_units()
+        exponent = math.floor(log2_units + math.log2(height))
+        units_scaled = mapping.place.units_scaled(height, exponent)
         offset = world_offset(scene)
-        here = mapping.c_at((camera_location.x + offset[0], camera_location.y + offset[1]))
-        from_reference = exact_difference_scaled(here, self.reference.c, exponent)
+        here = (camera_location.x + offset[0], camera_location.y + offset[1])
+        from_reference = self.reference.orbit.offset(mapping.place, here, exponent)
         camera = bpy.data.objects.get(CAMERA_NAME)
         fog_color = tuple(scene.get("fog_color", (0.114, 0.352, 0.913)))[:3]
         # (as far as the view ends: solid_sky.fog_distance(), every map's)
@@ -999,7 +738,7 @@ class Floor:
         palette = setting(obj, "palette")
         # Kept until the next draw, past this one's use of it
         self.values_buffer = floor_values_buffer(view_projection, {
-            "cameraFromReference": (from_reference.real, from_reference.imag),
+            "cameraFromReference": from_reference,
             "height": height,
             "unitsPerHeight": units_scaled,
             "fogDistance": fog_distance,
@@ -1049,7 +788,7 @@ class Floor:
         gpu.state.depth_test_set('NONE')
 
     def draw_info(self, obj):
-        if not setting(obj, "show_info") or self.reference is None:
+        if not setting(obj, "show_info") or not self.reference.length:
             return
         frame = f"{self.auto.frame_time * 1000:.1f} ms/frame" if self.auto.frame_time else ""
         if self.zoom_log10 > math.log10(FLOAT64_ZOOM):

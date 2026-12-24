@@ -261,7 +261,6 @@ def move_world_origin(scene, location):
         flown.write(drone_obj, drone_camera)
 
 
-@background.foreground
 def fly_frame(scene):
     """Fly the core's drone (core_flight.current) into the new frame, before it's evaluated: the time since the last
     frame, by the controller's raw axes as the last tick read them, the selection measured as the add-on measures it,
@@ -352,7 +351,6 @@ class FlightFeatures:
     # The readouts the add-on last measured, and when (host_readings())
     _host_readings = (None, {})
 
-    @background.foreground
     def tick(self, context):
         """Every 0.01 s on the modal timer: the controller read (the operator's read_controls()), the add-on's part of the
         flight done (fly_tick(); the core flies the drone at the frames, fly_frame()), and the propellers' sound

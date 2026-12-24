@@ -1,5 +1,5 @@
-"""Loops by whole powers of a map's factor, the rounding every exact map shares (sphere.py and surface.py by powers of
-2, substitution.py by its rule's): its levels are only the same a whole power apart, so a configured loop factor is
+"""Loops by whole powers of a map's factor, the rounding every exact map shares (sphere.py by powers of
+2, surface.py by its map's factor's): its levels are only the same a whole power apart, so a configured loop factor is
 taken as the power nearest it."""
 
 import math

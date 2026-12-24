@@ -1,6 +1,6 @@
 """An endless substitution plane's mesh (2026-11-23, phase 5 step 2): a Penrose or Darb-i Imam universe made up LEVELS
-levels above the drone, its top tile as a labeled mesh (surface_substitution.py's general labeling: IDEAL corners, TILE
-faces), and the drone's place in it as a surface.py anchor.
+levels above the drone, its top tile as a labeled mesh (the add-on's map_data.py: IDEAL corners, TILE faces), and the
+drone's place in it as a surface.py anchor.
 
 The universe is built as substitution.py's start() builds the plane's: from the rule's start tile, which holds O (the
 drone's place), random parents (seeded), each with O inside what it decides; of those, only parents none of whose bars
@@ -15,26 +15,18 @@ tiles across).
     Blender -b --factory-startup --python tools/map_builds/plane_mesh.py -- penrose|darb_imam [levels] [seed]
     -> ~/blender_tests/substitution_plane/plane_<rule>.json
 """
-import importlib
 import json
 import math
 import os
 import random
 import sys
-import types
 from decimal import Decimal, getcontext
 from fractions import Fraction
 
 HERE = os.path.dirname(os.path.realpath(__file__))     # tools/map_builds, through a link to this script too
 OUT = os.path.expanduser("~/blender_tests/substitution_plane")        # beside the maps built from it
-REPO = os.path.join(os.path.dirname(os.path.dirname(HERE)), "eternal_return")
-package = types.ModuleType("er")
-package.__path__ = [REPO]
-sys.modules["er"] = package
-S = importlib.import_module("er.substitution")
-M = importlib.import_module("er.motif")
-CY = importlib.import_module("er.cyclotomic")
 sys.path.insert(0, HERE)
+from tiling_rules import cyclotomic as CY, motif as M, substitution as S
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 RULE = ARGS[0] if len(ARGS) > 0 else "darb_imam"

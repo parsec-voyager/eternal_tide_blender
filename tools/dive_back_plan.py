@@ -58,7 +58,11 @@ camera = np.array(bpy.data.objects["Drone_Camera"].matrix_world.translation)
 package = types.ModuleType("er_plan")
 package.__path__ = [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "eternal_return")]
 sys.modules["er_plan"] = package
-chart = importlib.import_module("er_plan.surface").topology_of(obj).chart
+flown = importlib.import_module("er_plan.surface").flown_of(obj)
+
+
+def points(faces, us, vs):
+    return np.frombuffer(flown.points(faces.astype(np.int64), us, vs)).reshape(-1, 3)
 
 
 def world(p):
@@ -75,7 +79,7 @@ for poly in mesh.polygons:
     us.append(gu[keep])
     vs.append(gv[keep])
 faces, us, vs = np.concatenate(faces), np.concatenate(us), np.concatenate(vs)
-samples = world(chart.points(faces, us, vs))
+samples = world(points(faces, us, vs))
 size = float(np.ptp(samples, axis=0).max())
 # How far out the drone starts: 15% of the map's size. On an endless plane (one face, wrapped) the face says nothing of
 # that: 15% of it started the drone 0.2 units out at full scale, which auto scale took as a plunge (482 loops in 30 s,
@@ -97,8 +101,8 @@ order = np.flatnonzero(middle)[np.argsort(np.linalg.norm(samples[middle] - camer
 
 def surface_normal(n):
     f, u, v = int(faces[n]), float(us[n]), float(vs[n])
-    du = world(chart.points(np.array([f, f]), np.array([u - 0.01, u + 0.01]), np.array([v, v])))
-    dv = world(chart.points(np.array([f, f]), np.array([u, u]), np.array([v - 0.01, v + 0.01])))
+    du = world(points(np.array([f, f]), np.array([u - 0.01, u + 0.01]), np.array([v, v])))
+    dv = world(points(np.array([f, f]), np.array([u, u]), np.array([v - 0.01, v + 0.01])))
     normal = np.cross(du[1] - du[0], dv[1] - dv[0])
     normal /= np.linalg.norm(normal)
     return normal if normal @ (camera - samples[n]) > 0 else -normal

@@ -1,7 +1,7 @@
 """Flight harness probe (tools/flight_sim.py --probe): every frame whose wall-clock gap from the last overran HITCH_MS,
 or that a loop moved the map's depth (n), with the main thread's time in the surface engines' functions within it
-(HITCH lines). A gap with little of it in them is spent elsewhere: Python's lock held by a worker, a garbage
-collection (tools/probes/gc_times.py), Blender's own evaluation. Fly with --realtime --timing."""
+(HITCH lines). A gap with little of it in them is spent elsewhere: a garbage collection (tools/probes/gc_times.py),
+Blender's own evaluation. Fly with --realtime --timing."""
 
 import functools
 import sys
@@ -14,10 +14,10 @@ SPENT = defaultdict(float)
 STATE = {"last": None, "rows": []}
 MAIN = threading.main_thread()
 WATCHED = {
-    "surface": ("settle", "build_floor", "below_of", "recenter_move", "loop", "save", "settle_floor"),
-    "parts": ("settle", "build_level", "settle_exact", "write_exact", "land_exact"),
-    "surface_substitution": ("settle", "giant_tint", "cut_levels", "kept_levels"),
-    "tiling": ("write_mesh", "split_near"),
+    "surface": ("settle", "surface_vector", "crossing", "recenter_move", "loop"),
+    "parts": ("settle", "references", "draw_levels", "write_points"),
+    "surface_substitution": ("settle", "draw_levels", "tint_floor"),
+    "tiling": ("write_laid", "write_colors"),
 }
 
 
@@ -52,7 +52,7 @@ def frame(t, number, m, scene):
     now = time.perf_counter()
     surface = sys.modules[m.__name__.rpartition(".")[0] + ".surface"]
     obj = next((o for o in scene.objects if surface.is_surface(o)), None)
-    n = surface.world_of(obj).n if obj is not None else None
+    n = surface.depth(obj[surface.STATE]) if obj is not None else None
     if STATE["last"] is not None:
         STATE["rows"].append((t, (now - STATE["last"]) * 1000, dict(SPENT), n))
     SPENT.clear()

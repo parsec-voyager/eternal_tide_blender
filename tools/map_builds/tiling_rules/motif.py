@@ -2,7 +2,7 @@
 for every engine. A motif is flat pieces per tile kind, polygons in the kind's prototile frame (the tile's own units),
 each a bar's core or one of its outline strips, and painted one of the motif's paints:
 - Hankin: girih strapwork, Hankin's method (bars along lines meeting the tiles' edges at a contact angle, 54 degrees
-  by default), on a substitution rule's prototiles (substitution.py, surface_substitution.py); and the "edges" style,
+  by default), on a substitution rule's prototiles (substitution.py); and the "edges" style,
   each prototile's edges as bars
 - Pieces: convex polygons given in a cell's units, each with a paint, on the unit square of a square lattice (the
   plane maps' tiling.py motifs: the Inferno's star outlines and gold lines, strapwork), cut to the cell, the parts

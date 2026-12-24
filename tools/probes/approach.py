@@ -16,12 +16,12 @@ def frame(t, number, m, scene):
     obj = next((o for o in scene.objects if surface.is_surface(o)), None)
     if obj is None or m.drone_camera is None:
         return
-    world = surface.world_of(obj)
-    camera = m.drone_camera.matrix_world.translation
-    unit = float(np.linalg.norm(surface.world_vector(obj, (1, 0, 0))))
-    below = surface.below_of(obj, world, surface.map_point(obj, camera))
+    camera = m.drone_camera.matrix_world.translation.copy()
+    down = np.array(surface.surface_vector(obj, camera))
+    # (from over the surface, a step just past its nearest point goes through it)
+    under = surface.crossing(obj, camera, camera + 1.01 * type(camera)(down)) is None
     scale = float(m.drone_obj.matrix_world.to_scale()[0])
-    height = below.height * world.rho * unit / scale
+    height = float(np.linalg.norm(down)) * (-1.0 if under else 1.0) / scale
     shrank = ROWS[-1][2] / scale if ROWS else 1.0
     ROWS.append((t, height, scale, shrank))
     if number % 60 == 0:

@@ -44,8 +44,8 @@ import traceback
 
 import bpy
 
-from . import background
 from . import design
+from . import surface
 
 # Where every Blender's folder is; tools/bridge.py looks in the same place
 FOLDER = os.environ.get("ETERNAL_TIDE_BRIDGE") or os.path.join(os.path.expanduser("~"), ".eternal_tide", "bridge")
@@ -329,7 +329,7 @@ def read(request):
 
 def settled(since):
     waited = time.time() - since
-    return waited > SETTLE_LEAST and not bpy.app.is_job_running('SHADER_COMPILATION') and not background.busy()
+    return waited > SETTLE_LEAST and not bpy.app.is_job_running('SHADER_COMPILATION') and not surface.building()
 
 
 def take_picture(name):

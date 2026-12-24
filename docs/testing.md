@@ -17,8 +17,8 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   frame-stepped flight takes the start path instead): `MODES=dive DIVE=8 BACK=4 tools/keeping_up.sh <out>
   ~/blender_tests/tile_object/tile_monkey.blend ~/blender_tests/tile_object/tile_monkey_penrose.blend
   ~/blender_tests/substitution_plane/plane_penrose_frames.blend` (a cells map, Penrose with frames, an endless plane;
-  a few minutes). It passes if it flies, loops and selects with no Python errors, driver events or crashed build
-  processes; its missing-view numbers only flag a gross break. `CORE=<folder>` flies a core wheel unpacked there.
+  a few minutes). It passes if it flies, loops and selects with no Python errors or driver events; its
+  missing-view numbers only flag a gross break. `CORE=<folder>` flies a core wheel unpacked there.
 - **A change that shouldn't change behavior** (a cleanup, merged duplicates, moved code): `tools/same_flights.sh`.
   It flies the survey's flights (`~/blender_tests/flights_survey/list.txt`: a map and a plan for every engine)
   frame-stepped and seeded on a HEAD worktree and on the change, then `--compare`: the camera's path and the events
@@ -43,15 +43,10 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   engine's own test.
 - **Loops, wraps, anchors or recenters:** the same flights' SEAM and POP events, then the frames themselves (a floor
   rebuild's POP is the harness's, not the map's).
-- **The floor tick's pieces in the core:** the shadow probes with the dev wheel (`tools/probes/motion_check.py`,
-  `transform_check.py`, `records_check.py`, `measure_check.py`, `cell_inside_check.py`, `giants_check.py`,
-  `cell_floor_check.py`; `--realtime`, a cells map and both Penrose maps) and `tools/checks/cell_inside.py` and
-  `giants.py` on the recorded cells maps (knot_smooth, tile_monkey, tile_monkey_triangles): each must show 0
-  different.
-- **The core's level calls or a walk over a mesh's faces:** `tools/checks/replay_builds.py` over every recorded set
-  (`~/blender_tests/recorded_builds`, `--tolerance 1e-7 --floor 1e-12 --ignore _face_sides`) and the oracles in
-  `tools/checks/` (`keep_near.py`, `lattice_near.py`, `giant_pieces.py`, `mesh_lattice.py`, `cells.py`, `below.py`;
-  `face_grids.py` for grid sizing; `subdivision_check.py`; `below_after_loop.py`).
+- **What a surface map draws, where the drone is on it, its loops:** the engine's (the engine repo's
+  `crates/surface` and `crates/engine`), and so are its tests; the add-on kept no second version of it to compare
+  with. Here: `tools/checks/subdivision_check.py` (the engine's smooth surfaces against Blender's own), and for a
+  change meant to draw the same, both versions' flights.
 - **Draw handlers, timers or draw order:** the real operator in a UI Blender (below): frame stepping hides them.
 - **Which views the HUD is in, or Add Drone:** `tools/checks/hud_view.py` (a few seconds; in the CI too).
 - **Auto scale or the zoom control:** `tools/checks/zoom_release.py` (about a minute).
@@ -113,7 +108,7 @@ Gotchas:
 - Long batches: `--every 4` with EEVEE, in the background. The harness leaves with `os._exit` (Blender's shutdown
   once deadlocked in `GPU_exit` for hours). Headless scripts `sys.stdout.flush()` before `os._exit(0)`, or their
   prints vanish. Check `pmset -g log` before trusting a slow flight's numbers (an overnight battery once flew through
-  the Mac's sleep). `pgrep -fl build_process.py` empty before and after realtime runs.
+  the Mac's sleep).
 - A traceback is never "just one": a rare failed build once switched a map into a slow mode for the rest of the
   flight. Read what the failure switches.
 - Limits: Workbench at 640x360, scripted sticks, no frame rate.
@@ -168,8 +163,7 @@ until December 2026; its last commit is `OWN_FLIGHT` in `tools/core_flight_check
   2752x1582. Workbench: any change in the scene costs the next draw about 7 ms against an unchanged redraw, so a
   static `redraw_timer` measures a cheap blit unless something changes between draws.
 - cProfile roughly doubles small Python calls and in Python 3.13 profiles every thread: use `perf_counter` wrappers
-  for real costs. `tools/probes/where_time_goes.py` over-counts code that drops Python's lock: compare versions with
-  `tools/probes/build_times.py`.
+  for real costs. `tools/probes/tick_times.py` and `hitches.py` do that for the tick.
 - Two depsgraph evaluations a frame (the frame step, and tagged after the tick) are about a third of the main thread.
 - **An unexplained main-thread wait: check Python's garbage collector first** (`tools/probes/gc_times.py`). A full
   collection over millions of cached objects once froze a flight 1.3 s and cost 3.4 s of a start; the flight now
@@ -236,20 +230,14 @@ engine repo's `docs/testing.md`.
 - 11-27 PNG files compared as files, and frame-stepped flights aren't pixel-deterministic -> `same_flights.sh
   --compare` against the baseline flown twice.
 - 11-27 an overnight battery flew through the Mac's sleep -> runners hold the Mac awake; check `pmset -g log`.
-- 11-27 stray build processes burned cores during realtime runs -> `build_process.leave_with()`; `pgrep` before and
-  after.
 - 11-27 a rare failed build switched a map into a slow mode -> a traceback is never "just one".
 - 11-27 a settled view that's wrong passes both probes -> ask what the user sees; look at the frames.
 - 11-29 `missing_view` rebuilt giant windows at each sample and said how much was missing, not what ->
-  `tools/probes/giant_cover.py`; `MISSING_WHY`.
-- 11-29 smooth-chart level calls had no Rust-side vectors -> `tools/checks/keep_near.py` and `lattice_near.py` on
-  the recorded builds.
+  `MISSING_WHY`.
 - 11-30 a floor level standing off the surface passed everything -> `tools/probes/slabs.py`.
 - 11-30 the floor's decisions moved to the core with no Python left to compare -> the engine repo's
   `vectors/engine/settle.json`; realtime flights exercise the core's decisions, frame-stepped ones don't.
 - 11-30 a single run's worst sample says nothing -> fly it several times.
-- 11-30 a cache added to a pickled class broke every replay of older recordings -> read such caches with
-  `__dict__.get`.
 - 12-01 a new helper took an existing function's name and compiled -> CI's `defined_twice` check.
 - 12-01 tick-speed changes checked frame-stepped only let a realtime floor gap in -> realtime runs for tick changes.
 - 12-10 Fly by the Core read a stale `matrix_world` at flight start -> `matrix_basis`; the MOVED scenario.

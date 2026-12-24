@@ -36,7 +36,6 @@ import math
 import bpy
 from bpy.app.handlers import persistent
 
-from . import background
 
 COLLECTION = "Solid_sky"
 _owner = object()
@@ -322,7 +321,6 @@ class Fog:
 _fog = None
 
 
-@background.foreground
 def draw_fog():
     """POST_VIEW: the fog (see the module's docstring) in a Solid 3D view of a map with fog, with Solid Fog on"""
     global _fog
