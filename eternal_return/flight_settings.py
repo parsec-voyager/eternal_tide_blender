@@ -1,6 +1,6 @@
 """The scene's flight settings as a host flies by them: its settings groups by the add-on's own names (scene_settings())
 and its drone rig (rig()). What the exporters write for Godot's host (tools/export_common.py, which takes them from
-here), and what Fly by the Core (core_flight.py) makes the core's flight from, so both hosts' flights come from the same
+here), and what the core's flight is made from in Blender (core_flight.py), so both hosts' flights come from the same
 numbers."""
 
 import bpy

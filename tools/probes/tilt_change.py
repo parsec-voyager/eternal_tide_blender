@@ -1,12 +1,12 @@
 """Flight harness probe (tools/flight_sim.py --probe): Camera Tilt changed mid-flight, as the panel changes it (the
 property set: its update tags the scene, and the camera's tilt driver, rig.drive_camera_tilt(), turns the camera at
-the next frame's evaluation), for Fly by the Core's following it (core_flight.CoreDrone.flight()) against the add-on's
-own flight. Given after tools/probes/core_flight.py, whose log then shows a frame's rig against the core's pose before
-the change. TILT_AT (seconds, default 0.5) and TILT_TO (degrees, default 60) from the environment.
+the next frame's evaluation), which the core's flight must follow (core_flight.CoreDrone.flight()). Given after
+tools/probes/core_flight.py, whose log then shows a frame's rig against the core's pose before the change. TILT_AT
+(seconds, default 0.5) and TILT_TO (degrees, default 60) from the environment.
 
 Each frame from the change on, it also measures how far the camera the add-on's features read (flight.
-get_camera_matrix(): the core's camera while the core flies) looks from the camera Blender draws (radians), and prints
-a TILT summary line: a flight that didn't follow the change keeps looking the old way, the change's angle off.
+get_camera_matrix(): the core's camera) looks from the camera Blender draws (radians), and prints a TILT summary line: a
+flight that didn't follow the change keeps looking the old way, the change's angle off.
 """
 import math
 import os
@@ -29,9 +29,7 @@ def frame(t, frame_count, m, scene):
     elif t >= TILT_AT:
         before = scene.drone_physics.camera_tilt
         scene.drone_physics.camera_tilt = TILT_TO
-        # Evaluated at once, as a windowed Blender redraws the view after a panel change, before the flight's next
-        # tick: the tilt driver turns the camera the add-on's own flight reads (flight.get_camera_matrix()). Else
-        # only the next frame's evaluation did, the add-on's ticks till then orbiting about the camera's old axes.
+        # Evaluated at once, as a windowed Blender redraws the view after a panel change, before the flight's next tick
         bpy.context.view_layer.update()
         STATE["changed"] = (t, frame_count, before)
 

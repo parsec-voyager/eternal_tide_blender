@@ -1,12 +1,11 @@
-"""Flight harness probe (tools/flight_sim.py --probe) for Fly by the Core (core_flight.py): the drone as each frame
-shows it, logged to <out>/core_flight.json for tools/core_flight_check.py to compare the core's flight with the
-add-on's, and, flown by the core, whether the rig Blender draws shows the core's pose.
+"""Flight harness probe (tools/flight_sim.py --probe) for tools/core_flight_check.py: the drone as each frame shows it,
+logged to <out>/core_flight.json to compare flights by, and whether the rig Blender draws shows the core's pose
+(core_flight.py).
 
-With CORE_FLIGHT=1 in the environment it turns Fly by the Core on first (registering the switch on the installed
-add-on's settings group if that one predates it: the harness flies the working copy with the installed add-on's
-registered settings). If the installed core has no flight for Blender yet, it flies by the core repo's own build
-(CORE_NATIVE, default ~/workspaces/eternal_tide/python/eternal_return_core/_native.abi3.so), loaded as a
-module of its own beside the installed wheel.
+If the installed core has no flight for Blender yet, it flies by the core repo's own build (CORE_NATIVE, default
+~/workspaces/eternal_tide/python/eternal_return_core/_native.abi3.so), loaded as a module of its own beside the
+installed wheel. An add-on from when it still had a flight of its own flies by the core with CORE_FLIGHT=1 in the
+environment (its switch, turned on first), and by its own with 0.
 
 Each frame (after the frame's evaluation): the camera's place in the scene's first coordinates (Keep Drone at Origin
 undone), the drone's scale, the clip planes, the selection, the readouts (and on a map, its height over it in drone
@@ -43,20 +42,11 @@ def dev_native():
 
 
 def setup(m):
-    try:
-        core_flight = importlib.import_module(m.__package__ + ".core_flight")
-    except ImportError:
-        # An add-on from before Fly by the Core (a baseline): only logged
-        STATE["core_flight"] = None
-        return
-    STATE["core_flight"] = core_flight
+    core_flight = STATE["core_flight"] = importlib.import_module(m.__package__ + ".core_flight")
     if core_flight.native() is None:
         core_flight.NATIVE = dev_native()
-    if os.environ.get("CORE_FLIGHT") == "1":
-        options = bpy.context.scene.flight_options
-        if not hasattr(options, "core_flight"):
-            type(options).core_flight = bpy.props.BoolProperty(name="Fly by the Core", default=False)
-        options.core_flight = True
+    if hasattr(core_flight, "wanted"):
+        bpy.context.scene.flight_options.core_flight = os.environ.get("CORE_FLIGHT") == "1"
 
 
 def frame(t, frame_count, m, scene):
@@ -94,7 +84,7 @@ def frame(t, frame_count, m, scene):
     if height is not None:
         entry["height"] = height / entry["scale"]
         entry["depth"] = float(scene.get(m.odometer.UNIT_KEY, 0.0)) + math.log2(entry["scale"])
-    flown = STATE["core_flight"].current if STATE["core_flight"] is not None else None
+    flown = STATE["core_flight"].current
     LOG["mode"] = "core" if flown is not None else "addon"
     if flown is not None:
         # (A parented drone, evaluated with its parent's move since the core flew: carried along, as the next tick does)

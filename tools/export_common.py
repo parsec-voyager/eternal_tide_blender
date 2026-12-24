@@ -110,7 +110,7 @@ def sky(frame):
 
 
 # The scene's settings groups, its settings as a host flies by them and its drone rig: the add-on's own
-# (flight_settings.py), which Fly by the Core makes the core's flight from too
+# (flight_settings.py), which the core's flight is made from there too
 _flight_settings = addon("flight_settings")
 SETTINGS_GROUPS = _flight_settings.SETTINGS_GROUPS
 scene_settings = _flight_settings.scene_settings

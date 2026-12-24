@@ -2,7 +2,7 @@
 to? Each frame, the camera's height over the selected surface map's surface in the drone's own meters (negative: under
 it), and how many times the drone shrank since the frame before. APPROACH lines a second; the end: the least height,
 whether it ever went under, and the most it shrank in a frame (held to half the way there a step, never more than
-twice a physics step: physics.approach_share())."""
+twice a physics step: the core's approach_share(), features.rs)."""
 
 import sys
 
