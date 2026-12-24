@@ -58,7 +58,6 @@ The map's object (an empty, at the map's origin) holds:
   anchor's point lifted R lift along its normal, so the sphere's center is at -R (1 + lift) n(A)
 """
 
-import itertools
 import math
 import time
 
@@ -102,10 +101,10 @@ LIFT = "sphere_lift"
 # - planet_handoff: the coarsest motif level drawn over the planet has cells this many of its finest texels across
 # - planet_level_bias: levels coarser than a texel a pixel the planet is drawn at (fewer tiles to load, a little softer)
 # - tiles: 3D tiles over the sphere (tiles3d.py): "google" for Google's Photorealistic 3D Tiles, a tileset's URL or
-#   path ("//" for the .blend's folder), or "" for none
+#   path ("//" for the .blend's folder; its shapes not Draco-compressed, its photos JPEG), or "" for none
 # - tiles_error: the screen-space error, in pixels, a tile may have before its finer children are drawn instead
-# - tiles_motion: whether detail that the view's motion smears is left unloaded until it slows (tiles3d.MOTION_SHARP):
-#   off, every tile in view is loaded to tiles_error however fast it crosses the screen
+# - tiles_motion: whether detail that the view's motion smears is left unloaded until it slows (the core's
+#   MOTION_SHARP): off, every tile in view is loaded to tiles_error however fast it crosses the screen
 # - tiles_floor: how far over the tiles' ground the drone is held, as a share of how far the drone camera's lens clip
 #   reaches (clip_reach(), floor_of()): flown into it, it glides along it, and the clip never cuts into the ground. 0 for
 #   none: the drone stops at the ground instead, like at any surface (crossing())
@@ -1108,94 +1107,33 @@ def origin_meters(world, lift):
     return tiles3d.RADIUS * (1.0 + lift) * normal_of(world)
 
 
-def ground_height(obj, world, p, tiles=None):
-    """How far map point p is above the ground of the tiles drawn last, straight down (map units; negative under it),
-    or None where no tile is drawn under it"""
-    tiles = tiles_of(obj) if tiles is None else tiles
-    if tiles is None or not tiles.last_draw:
+def meters_of(obj, world, p):
+    """Map point p from the planet's center, meters"""
+    return origin_meters(world, lift_of(obj)) + np.asarray(p, dtype=float) / map_scale(world)
+
+
+def ground_of(obj):
+    """What the flight asks of the ground under the drone on obj's 3D tiles (the core's EarthGround, flight.rs in the
+    engine's earth crate): it keeps the nearest point found and the valley level from tick to tick. With obj's settings
+    as they are."""
+    ground = _grounds.get(obj.name)
+    if ground is None:
+        ground = _grounds[obj.name] = tiling._native.EarthGround()
+    ground.set(*(float(setting(obj, name)) for name in ("tiles_base", "tiles_valley", "tiles_floor")))
+    return ground
+
+
+_grounds = {}        # object name -> ground_of()'s
+
+
+def ground_height(obj, world, p):
+    """How far map point p is above the ground of the tiles the drone's view shows, straight down (map units; negative
+    under it), or None without 3D tiles or where none is loaded under it"""
+    tiles = tiles_of(obj)
+    if tiles is None:
         return None
-    # A flight tick asks several times from the same place (auto scale, tidal lock, the horizon, the recenter)
-    key = (obj.name, world.text(), lift_of(obj), tuple(np.asarray(p, dtype=float).tolist()), id(tiles.last_draw),
-           len(tiles.tiles))
-    if key in _grounds:
-        return _grounds[key]
-    s = map_scale(world)
-    point = origin_meters(world, lift_of(obj)) + np.asarray(p, dtype=float) / s
-    # The same place as last time, to a rounding (GROUND_SAME of its height): the tick's moves between its questions
-    # (a scaling, a turn, the map recentered or looped under the drone) leave the drone where it is, but not p. Over a
-    # hole in the drawn tiles, each question then searched every drawn tile's box before the stand-ins'.
-    last = _ground_last.get(obj.name)
-    state = (tiles.last_draw, tiles.last_holes, tiles.drops, len(tiles.tiles))
-    if (last is not None and last[2] is not None and all(a is b for a, b in zip(last[0][:2], state[:2]))
-            and last[0][2:] == state[2:] and float(np.sum((point - last[1]) ** 2)) < (GROUND_SAME * last[2]) ** 2):
-        t = last[2]
-    else:
-        down_m = -point / np.linalg.norm(point)
-        t = tiles.ground(tiles.last_draw, point, down_m)
-        if t is None and tiles.last_holes:
-            # In a hole (a tile not in yet): the ground of the tile standing in for it, which is what's drawn there
-            t = tiles.hole_ground(tiles.last_holes, point, down_m)
-        if t is None:
-            # Off the selection's ground (flown off it since): the finest tile loaded there. None, and auto scale
-            # measured to the sphere, kilometers below the Alps' ground: the drone grew 13 times in a tick.
-            t = tiles.loaded_ground(point, down_m)
-        _ground_last[obj.name] = (state, point, t)
-    if len(_grounds) > 32:
-        _grounds.clear()
-    _grounds[key] = h = None if t is None else t * s
-    return h
-
-
-_grounds = {}        # ground_height()'s last answers
-# object name -> ground_height()'s last search: (the tiles' lists and counts), the point (meters), the way down to the
-# ground (meters, signed); and how near it a point is the same place, as a share of that
-_ground_last = {}
-GROUND_SAME = 1.0e-6
-
-
-def surface_distance(obj, world, p, tiles=None):
-    """How far map point p is from the nearest point of the ground of the tiles drawn last (map units): no further
-    than the ground straight down (ground_height()), negative under it, None where no tile is drawn under it. What
-    the floor (floor_move()), the Altitude readout (ground_vector()) and the ground the tiles select around the drone
-    measure: straight down, the ground jumps at every cliff's edge (beside the Matterhorn's face, from millimeters to
-    the glacier hundreds of meters below; auto scale, when it measured to the ground, grew the drone 512 times in a
-    tick).
-    The search costs a few milliseconds high over mountains, so it's made again only once the point has moved
-    NEAREST_MOVE of the distance or NEAREST_AGE seconds have passed; until then, the distance is to the nearest point
-    found last (a second-order error: exact while it stays the nearest), never more than straight down."""
-    import time
-    tiles = tiles_of(obj) if tiles is None else tiles
-    ground = ground_height(obj, world, p, tiles)
-    if ground is None or ground <= 0.0:
-        return ground
-    s = map_scale(world)
-    lift = lift_of(obj)
-    point = origin_meters(world, lift) + np.asarray(p, dtype=float) / s
-    state = (world.text(), lift)
-    last = _nearest.get(obj.name)
-    now = time.perf_counter()
-    if (last is not None and last[0] == state and now - last[1] < NEAREST_AGE
-            and np.linalg.norm(point - last[2]) < NEAREST_MOVE * last[3]):
-        return min(ground, float(np.linalg.norm(point - last[4])) * s) if last[4] is not None else ground
-    # No further than the nearest point found last, if it's still there: beside a cliff, high over the valley floor,
-    # the search within the distance straight down measured thousands of triangles
-    d, nearest = math.inf, None
-    if last is not None and last[4] is not None:
-        d, nearest = tiles.nearest_ground(tiles.last_draw, point, float(np.linalg.norm(point - last[4])) * (1.0 + 1e-9))
-    if nearest is None:
-        d, nearest = tiles.nearest_ground(tiles.last_draw, point, ground / s)
-    d = min(d, ground / s)
-    _nearest[obj.name] = (state, now, point, d, nearest)
-    return min(ground, d * s)
-
-
-# object name -> surface_distance()'s last search: (world, lift), time, point, distance, nearest point (meters)
-_nearest = {}
-# surface_distance() searches again once the point has moved this share of the distance, or after this many seconds
-NEAREST_MOVE = 0.05
-NEAREST_AGE = 0.1
-# The draw takes the flight's measure for the drone's distance to the ground while it's no older than this (seconds)
-NEAREST_FRESH = 0.5
+    h = ground_of(obj).height(tiles.core, meters_of(obj, world, p))
+    return None if h is None else h * map_scale(world)
 
 
 def setting(obj, name):
@@ -1274,133 +1212,35 @@ def surface_vector(obj, camera_world):
 
 
 def base_height(obj, world, p):
-    """How far map point p is over the valley level (base_of()), in map units, at least BASE_LEAST meters: the height
-    auto scale measures with 3D tiles (surface_vector())"""
-    s = map_scale(world)
-    h = world.height(lifted(world, p, lift_of(obj)))
-    return max(h - base_of(obj) * s, BASE_LEAST * s)
-
-
-# base_height()'s least, meters: where dives end, the drone held a floor over the valley's floor (floor_of()) as for
-# this height (about a meter up, at the usual drone scale for its height: where the tiles' detail is still sharp), and
-# a drone under the valley level (in a coarse tile's sag) isn't measured through it
-BASE_LEAST = 10.0
-
-
-def base_of(obj):
-    """The valley level auto scale measures the drone's height over (follow_base()), meters over sea level: tiles_base
-    until the drone has flown"""
-    kept = _bases.get(obj.name)
-    return kept[0] if kept is not None else float(setting(obj, "tiles_base"))
+    """How far map point p is over the valley level (follow_base()), in map units, at least 10 meters: the height auto
+    scale measures with 3D tiles (surface_vector())"""
+    return ground_of(obj).base_height(meters_of(obj, world, p)) * map_scale(world)
 
 
 def follow_base(obj, camera_world):
     """Once a flight tick (ER_OT_Fly), the valley level under a drone camera at camera_world (world space), on a
     sphere with 3D tiles: the lowest ground around it, within the "tiles_valley" setting's share of its height over
-    tiles_base (valley_ground()), never under tiles_base nor over the ground straight below the drone. On a ridge that
-    takes in the valleys beside it, so the drone's height is over the valley, not the ridge, and over a city it's the
-    streets' level. Looked for at a point or a few a tick (VALLEY_PER_TICK: all of them in one tick took 5 ms, a missed
-    frame every fifth of a second), a round of them giving the level to ease toward over BASE_EASE seconds, so a lower
-    valley come into reach grows the drone smoothly; dropped to the ground straight below at once, though, so flown off
-    an edge whose lower ground wasn't in reach yet, the drone isn't measured as under the valley level and shrunk to
-    BASE_LEAST."""
-    if not setting(obj, "tiles"):
-        return
-    lowest = float(setting(obj, "tiles_base"))
-    share = float(setting(obj, "tiles_valley"))
-    tiles = tiles_of(obj)
-    now = time.perf_counter()
-    if share <= 0.0 or tiles is None or not tiles.tiles:
-        _bases[obj.name] = [lowest, lowest, None, 0, now]
-        return
-    world = world_of(obj)
-    s = map_scale(world)
-    p = map_point(obj, camera_world)
-    point = origin_meters(world, lift_of(obj)) + p / s
-    altitude = float(np.linalg.norm(point)) - tiles3d.RADIUS
-    ground = ground_height(obj, world, p, tiles)
-    below = altitude - ground / s if ground is not None else None
-    reach = share * max(altitude - lowest, BASE_LEAST)
-    kept = _bases.get(obj.name)
-    count = len(VALLEY_RINGS) * VALLEY_RAYS
-    if kept is None or now - kept[4] > BASE_STALE:
-        # A flight starting, or one long after the last: the level where the drone is now, all at once, not eased from
-        # where it was
-        found = valley_ground(tiles, point, reach, range(count), lazy=False)
-        lows = [h for h in (found, below) if h is not None]
-        base = target = max(lowest, min(lows)) if lows else lowest
-        _bases[obj.name] = [base, target, None, 0, now]
-        return
-    base, target, round_low, index, _then = kept
-    found = valley_ground(tiles, point, reach, range(index, min(index + VALLEY_PER_TICK, count)))
-    if found is not None:
-        round_low = found if round_low is None else min(round_low, found)
-    index += VALLEY_PER_TICK
-    if index >= count:
-        lows = [h for h in (round_low, below) if h is not None]
-        if lows:
-            target = max(lowest, min(lows))
-        round_low, index = None, 0
-    base += (target - base) * (1.0 - math.exp(-(now - kept[4]) / BASE_EASE))
-    if below is not None:
-        base = min(base, max(lowest, below))
-    _bases[obj.name] = [base, target, round_low, index, now]
-
-
-def valley_ground(tiles, point, reach, samples, lazy=True):
-    """The lowest ground (meters over sea level) of the loaded tiles straight down from points around point (meters,
-    from the planet's center), on rings out to reach meters across the planet's surface (VALLEY_RINGS, VALLEY_RAYS a
-    ring; samples: which of them, numbered ring by ring), or None where none's loaded. The finest tile loaded at each,
-    in view or not: behind the drone, the valley it came from is still loaded. lazy: only where that tile has been
-    searched before, the others made ready on the worker thread for the next round (Tileset.loaded_ground())."""
-    up = point / np.linalg.norm(point)
-    side = np.cross(up, (0.0, 0.0, 1.0) if abs(up[2]) < 0.9 else (1.0, 0.0, 0.0))
-    side /= np.linalg.norm(side)
-    other = np.cross(up, side)
-    # The search remembers the triangle it hit last in each tile, for the drone's next tick: kept as it was
-    tile = tiles.tiles.get(tiles.ground_tile)
-    last_hit = tile.last_hit if tile is not None else None
-    lowest = None
-    among = tiles.loaded_around(point, max(VALLEY_RINGS) * reach)
-    for sample in samples:
-        ring, k = divmod(sample, VALLEY_RAYS)
-        angle = (k + 0.5 * (ring % 2)) * 2.0 * math.pi / VALLEY_RAYS
-        q = point + VALLEY_RINGS[ring] * reach * (math.cos(angle) * side + math.sin(angle) * other)
-        r = float(np.linalg.norm(q))
-        t = tiles.loaded_ground(q, -q / r, among, lazy=lazy)
-        if t is not None:
-            h = r - t - tiles3d.RADIUS
-            lowest = h if lowest is None else min(lowest, h)
-    if tile is not None:
-        tile.last_hit = last_hit
-    return lowest
-
-
-# object name -> follow_base()'s [valley level, the level it eases toward (meters over sea level), the lowest ground of
-# the round of points so far, the round's next point, the tick's time]
-_bases = {}
-# follow_base(): the rings looked down from (shares of the reach), the rays on each and how many a tick, how long the
-# level takes to ease most of the way (seconds, the time constant), and a gap after which a flight starts over. One a
-# tick, a round of them is 0.4 s, well within the easing; each is a third of a millisecond over the Alps (three a tick
-# were a quarter of the tick)
-VALLEY_RINGS = (0.25, 0.5, 1.0)
-VALLEY_RAYS = 8
-VALLEY_PER_TICK = 1
-BASE_EASE = 1.0
-BASE_STALE = 1.0
+    tiles_base, never under tiles_base nor over the ground straight below the drone (the core's Ground::follow_base()).
+    On a ridge that takes in the valleys beside it, so the drone's height is over the valley, not the ridge, and over a
+    city it's the streets' level. A lower valley come into reach grows the drone smoothly, the level easing to it."""
+    if setting(obj, "tiles"):
+        ground_of(obj).follow_base(tiles_of(obj).core, meters_of(obj, world_of(obj), map_point(obj, camera_world)))
 
 
 def ground_vector(obj, camera_world):
     """From a camera (world space) to the nearest point of the ground straight below it (world space): with 3D tiles,
-    as long as the distance to their nearest ground, where they're drawn (surface_distance()), the way down still the
-    sphere's; without them, the sphere's (surface_vector()). What the Altitude readout measures."""
+    as long as the distance to their nearest ground, where they're drawn, the way down still the sphere's; without them,
+    the sphere's (surface_vector()). What the Altitude readout measures: straight down, the ground jumps at every
+    cliff's edge (beside the Matterhorn's face, from millimeters to the glacier hundreds of meters below)."""
     if not setting(obj, "tiles"):
         return surface_vector(obj, camera_world)
     world = world_of(obj)
     p = map_point(obj, camera_world)
     q = lifted(world, p, lift_of(obj))
-    h = surface_distance(obj, world, p)
-    if h is None:
+    d = ground_of(obj).distance(tiles_of(obj).core, meters_of(obj, world, p))
+    if d is not None:
+        h = d * map_scale(world)
+    else:
         h = world.height(q)
         # With 3D tiles, none loaded under it: over the lift (their ground under the drone when last there, within a
         # fraction of its height, recenter_move()), not the sphere, kilometers below mountains
@@ -1441,16 +1281,14 @@ def crossing(obj, start_world, end_world):
     standoff = 0.0
     # At the bottom only (no diving left): above it auto scale shrinks the drone as it nears the ground (below)
     bottom = ground is not None and loop_factor(obj, 2.0) == 1.0
-    # With 3D tiles, where the step itself first meets them, whatever its way (Tileset.step_meets_ground()): the
-    # ground under its start taken as level across it missed a slope rising ahead, and a fast drone went into a
+    # With 3D tiles, where the step itself first meets them, whatever its way (the core's Tileset::step_meets_ground()):
+    # the ground under its start taken as level across it missed a slope rising ahead, and a fast drone went into a
     # mountainside (the Godot host's Earth at 1000 newtons, 14 December 2026). As its distances along it, world units.
-    tiles = tiles_of(obj)
-    if ground is not None and ground > 0.0 and tiles is not None and tiles.last_draw:
+    if ground is not None and ground > 0.0:
         s = map_scale(world)
-        origin = origin_meters(world, lift)
-        a_m = origin + np.asarray(start, dtype=float) / s
-        b_m = origin + np.asarray(map_point(obj, end_world), dtype=float) / s
-        hit = tiles.step_meets_ground(tiles.last_draw, a_m, b_m)
+        a_m = meters_of(obj, world, start)
+        b_m = meters_of(obj, world, map_point(obj, end_world))
+        hit = tiles_of(obj).core.step_meets_ground(a_m, b_m)
         if hit is not None:
             standoff = drone_clip_start() if bottom else 0.0
             h0 = hit * s * scale - standoff
@@ -1473,151 +1311,44 @@ def crossing(obj, start_world, end_world):
 
 def floor_of(obj, p=None):
     """The floor over the sphere's 3D tiles' ground, meters: the "tiles_floor" setting's share of how far the drone
-    camera's lens clip reaches (clip_reach()), 0 without tiles or a floor. No nearer than that, the ground is never
+    camera's lens clip reaches (lens_reach()), 0 without tiles or a floor. No nearer than that, the ground is never
     inside the lens clip, whichever way the drone looks. In the clip's reach rather than meters, since auto scale
     doesn't shrink the drone as it nears the ground (surface_vector()): a meter's floor under a drone grown to skim the
-    Alps would be inside its clip, and the ground under it cut away. For a drone at map point p, no more than
-    FLOOR_MOST of its height over the valley level (base_height()): auto scale grows the drone as the floor lifts it,
-    and the floor with it, so a drone whose floor reached its height (the scale control lets the lens clip reach
-    further than that) would be lifted ever higher, never coming to rest."""
-    if not setting(obj, "tiles"):
-        return 0.0
-    share = max(0.0, float(setting(obj, "tiles_floor")))
+    Alps would be inside its clip, and the ground under it cut away. For a drone at map point p, no more than a share of
+    its height over the valley level (the core's Ground::floor_of())."""
+    share = max(0.0, float(setting(obj, "tiles_floor"))) if setting(obj, "tiles") else 0.0
     if share == 0.0:
         return 0.0
     world = world_of(obj)
-    s = map_scale(world)
-    world_per_map_unit = float(np.linalg.norm(world_vector(obj, (1.0, 0.0, 0.0))))
-    # (by the lens clip as it is, but never past its rest: auto scale sizes the drone by its height and the clip goes
-    # with the drone's scale, so a lens made longer than the height can't be kept off the ground; the floor followed it
-    # up, lifted the drone, grew with it, and the drone went up kilometers (the Godot host's Earth, the user's flight
-    # of 14 December 2026). Made longer, the lens cuts into the ground, as it's meant to)
-    floor = share * min(clip_reach(), rest_clip_reach()) / (world_per_map_unit * s)
-    if p is not None:
-        floor = min(floor, FLOOR_MOST * base_height(obj, world, p) / s)
-    return floor
+    reach = lens_reach(obj, world)
+    return share * reach if p is None else ground_of(obj).floor_of(meters_of(obj, world, p), reach)
 
 
-# The floor's most, a share of the drone's height over the valley level (floor_of()): held there, the drone is at most
-# as far over the ground as the ground is over the valley level
-FLOOR_MOST = 0.5
+def lens_reach(obj, world):
+    """How far the drone camera's lens clip reaches, meters: as it is, but never past its rest. Auto scale sizes the
+    drone by its height and the clip goes with the drone's scale, so a lens made longer than the height can't be kept
+    off the ground; the floor followed it up, lifted the drone, grew with it, and the drone went up kilometers (the
+    Godot host's Earth, the user's flight of 14 December 2026). Made longer, the lens cuts into the ground, as it's
+    meant to."""
+    unit = float(np.linalg.norm(world_vector(obj, (1.0, 0.0, 0.0))))
+    return min(clip_reach(), rest_clip_reach()) / (unit * map_scale(world))
 
 
 def floor_move(obj, camera_world):
     """The move (world space) that takes a drone camera at camera_world out of the floor over the sphere's 3D tiles,
     floor_of() meters over their ground where drawn, or None if it isn't in it (see ER_OT_Fly.stop_at_surface()).
-    The least move out: flown into the floor at a slant, what's left of the flight is its part along it, so the drone
-    glides along the ground, up and down slopes and along cliffs. Each pass finds the ground's nearest point and holds
-    the drone a floor off the plane through it, square to the way out (from under the ground, flown past it in a tick
-    or a finer tile's ground come in higher, the way out through that point; straight up where none is drawn near, a
-    coarser tile standing in for one not in yet), and the move is to the nearest place off all the passes' planes at
-    once (off_planes()). In a crease, out of one slope is into the other: pushed out of one at a time, three passes
-    didn't settle between two at a shallow angle, and pressed into one, the drone shook by a centimeter a frame a meter
-    from the rock.
+    The least move out (the core's Ground::floor_move()): flown into the floor at a slant, what's left of the flight is
+    its part along it, so the drone glides along the ground, up and down slopes and along cliffs.
 
     Auto scale measures the drone's height over the valley (surface_vector()), not to the ground, so the floor is the
-    lens clip's reach (floor_of()), which grows with the drone: over the mountains, where it's big for how near the
-    ground is, it skims their tops further up, and on the valley's floor it comes down close."""
-    p = map_point(obj, camera_world)
-    floor = floor_of(obj, p)
-    tiles = tiles_of(obj) if floor > 0.0 else None
-    if tiles is None or not tiles.last_draw:
+    lens clip's reach, which grows with the drone: over the mountains, where it's big for how near the ground is, it
+    skims their tops further up, and on the valley's floor it comes down close."""
+    if floor_of(obj) == 0.0:
         return None
     world = world_of(obj)
-    s = map_scale(world)
-    lift = lift_of(obj)
-    origin = origin_meters(world, lift)
-    end = origin + p / s
-    # The planes, as n.move >= b for the move from end (meters, small: no cancellation against the planet's radius)
-    normals, bounds = [], []
-    move = np.zeros(3)
-    contact = None
-    for _ in range(FLOOR_PASSES):
-        ground = ground_height(obj, world, p + move * s, tiles)
-        if ground is None:
-            break
-        ground /= s
-        point = end + move
-        up = point / np.linalg.norm(point)
-        if ground >= 0.0:
-            # Far over it by the nearest ground measured last, it isn't searched for again (surface_distance(): it's
-            # searched again once the drone has moved a twentieth of the way, twenty times a second at a cruise, 0.6 ms
-            # each over the Alps) until the drone may be within FLOOR_CLEAR floors of it, or NEAREST_FRESH s on
-            last = _nearest.get(obj.name)
-            if (ground > floor and last is not None and last[0][1] == lift
-                    and time.perf_counter() - last[1] < NEAREST_FRESH
-                    and (1.0 - FLOOR_SLACK) * last[3] - float(np.linalg.norm(point - last[2])) > FLOOR_CLEAR * floor):
-                break
-            # Nothing's within the floor if the nearest ground found last (surface_distance(), searched again as the
-            # drone moves) was further than the floor and the way flown since, with FLOOR_SLACK of it for finer tiles
-            # come in since (they move the ground by their parent's error, a few percent of its distance): the search
-            # every tick, for the tiles whose boxes the drone is in, was a fifth of the tick, for a drone that's mostly
-            # far from the floor
-            if ground > floor:
-                surface_distance(obj, world, p + move * s, tiles)
-            last = _nearest.get(obj.name)
-            if (ground > floor and last is not None
-                    and (1.0 - FLOOR_SLACK) * last[3] - float(np.linalg.norm(point - last[2])) > floor):
-                break
-            # The nearest ground can be beside it (a slope, a cliff), no further than straight down
-            d, nearest = tiles.nearest_ground(tiles.last_draw, point, min(ground, floor))
-            if d >= floor * (1.0 - FLOOR_TOLERANCE):
-                break
-            out = (point - nearest) / d if nearest is not None and d > 0.0 else up
-            depth = floor - d
-        else:
-            d, nearest = tiles.nearest_ground(tiles.last_draw, point, -ground)
-            out = (nearest - point) / d if nearest is not None and d > 0.0 else up
-            depth = floor + d
-        # Off the plane by the floor: out . (end + move - point) >= depth
-        normals.append(out)
-        bounds.append(depth + float(out @ move))
-        move = off_planes(np.array(normals), np.array(bounds))
-        contact = nearest
-    if not move.any():
-        return None
-    if contact is not None:
-        # The next measure of the ground (surface_distance()) from the point the floor holds the drone off, so the two
-        # agree: from the nearest point it found last, it read the drone a little further (auto scale's jitter, when
-        # it measured to the ground)
-        _nearest[obj.name] = ((world.text(), lift), time.perf_counter(), end + move, floor, contact)
-    return world_vector(obj, move * s)
-
-
-def off_planes(normals, bounds):
-    """The shortest move x with normals[i] . x >= bounds[i] for every i (normals unit): the nearest place off a few
-    planes at once. The constraints it rests on are a subset (at most 3 in 3D), where x is a combination of their
-    normals with no negative weight: tried in turn, the shortest that keeps every constraint."""
-    if (bounds <= 0.0).all():
-        return np.zeros(3)
-    best = None
-    count = len(bounds)
-    for size in range(1, min(count, 3) + 1):
-        for subset in itertools.combinations(range(count), size):
-            N = normals[list(subset)]
-            try:
-                weights = np.linalg.solve(N @ N.T, bounds[list(subset)])
-            except np.linalg.LinAlgError:
-                continue
-            if (weights < 0.0).any():
-                continue
-            x = N.T @ weights
-            if (normals @ x >= bounds - FLOOR_TOLERANCE * np.abs(bounds).max()).all():
-                if best is None or x @ x < best @ best:
-                    best = x
-        if best is not None:
-            return best
-    # No subset keeps them all (planes facing each other across a gap narrower than the floor): out of the last one
-    return normals[-1] * bounds[-1]
-
-
-# floor_move()'s passes at most, and how far within the floor counts as on it (a share of it: float64's rounding)
-FLOOR_PASSES = 4
-FLOOR_TOLERANCE = 1e-6
-# The share of the nearest ground's distance that finer tiles may have moved it by since it was measured (floor_move())
-FLOOR_SLACK = 0.1
-# floor_move() looks for the nearest ground again only once the drone may be within this many floors of it
-FLOOR_CLEAR = 2.0
+    point = meters_of(obj, world, map_point(obj, camera_world))
+    move = ground_of(obj).floor_move(tiles_of(obj).core, point, lens_reach(obj, world))
+    return None if move is None else world_vector(obj, np.array(move) * map_scale(world))
 
 
 def clip_reach():
@@ -1735,8 +1466,7 @@ def recenter_move(obj, camera_world):
     p = map_point(obj, camera_world)
     lift = lift_of(obj)
     q = lifted(world, p, lift)
-    tiles = tiles_of(obj)
-    ground = ground_height(obj, world, p, tiles) if tiles is not None else None
+    ground = ground_height(obj, world, p)
     over_sphere = world.height(q)
     # Only once the drone is a few units from the anchor's point or a fair way relative to its height: every move
     # rebuilds the frame's plan
@@ -1931,11 +1661,10 @@ class Floor:
                                  up, 2.0 / (window[1][1] * height))
         # 3D tiles first: where they cover the whole view, the sphere isn't drawn; elsewhere it's behind them
         tileset = tiles_of(obj)
-        selection = None
         if tileset is not None:
-            selection = self.draw_tiles(obj, tileset, world, lift, camera_map, view, window, view_projection, linear,
-                                        width, height, fog, target, drone_view)
-            if selection.complete:
+            shown = self.draw_tiles(obj, tileset, world, lift, camera_map, view, window, view_projection, linear,
+                                    width, height, fog, target, drone_view)
+            if shown.complete:
                 gpu.state.depth_mask_set(False)
                 gpu.state.depth_test_set('NONE')
                 return
@@ -1957,7 +1686,7 @@ class Floor:
         tiles_width, tiles_height = -(-low_width // TILE), -(-low_height // TILE)
         self.values = values_buffer(plan, camera, ray_matrix, linear, view_projection, pixel_size, fog, sun_map,
                                     (low_width, low_height, tiles_width, tiles_height),
-                                    planet_rows, behind=selection is not None)
+                                    planet_rows, behind=tileset is not None)
         planet_textures = self.planet_textures(planet)
         main_shader, composite_shader, low_shader, tile_shader = self.shaders_for(world.layout, motif)
         # The tile pass first (tileMain()), then the sphere at full resolution, or at a lower one and scaled up
@@ -1987,11 +1716,11 @@ class Floor:
     def draw_tiles(self, obj, tileset, world, lift, camera, view, window, view_projection, world_from_map, width,
                    height, fog, target, drone_view=True):
         """The 3D tiles in view, into the view's framebuffer (target()), depth tested and written: the tileset's loads
-        taken in (within its budget), its selection for this view made or reused (tiles3d.Tileset.selection()) and
-        drawn, from the camera's place in meters (camera: map units from the map's origin). Returns the selection.
-        The drone's view (drone_view) also selects the ground around the drone, in view or not (tiles3d.AROUND), and
-        its selection is the one the ground is measured in (ground_height(), surface_distance()): with any view's, a
-        second viewport's tiles, for another camera somewhere else, were the drone's ground every other draw."""
+        taken in (within its budget), its selection for this view made or reused (tiles3d.Tileset.select()) and
+        drawn, from the camera's place in meters (camera: map units from the map's origin). Returns what's shown.
+        The drone's view (drone_view) also selects the ground around the drone, in view or not, and its selection is
+        the one the ground is measured in (ground_of()): with any view's, a second viewport's tiles, for another camera
+        somewhere else, were the drone's ground every other draw."""
         import gpu
         s = map_scale(world)
         camera_m = origin_meters(world, lift) + camera / s
@@ -2002,35 +1731,23 @@ class Floor:
         # over its distance
         K = 0.5 * window[1][1] * height
         tileset.take_results()
-        name = (obj.name, width, height)
-        last = tileset.selection_cache.get(name)
         around = 0.0
         if drone_view:
             # The drone's distance to the ground: the flight's own last measure (the floor's, each tick), else made
-            measured = _nearest.get(obj.name)
-            if measured is not None and time.perf_counter() - measured[1] < NEAREST_FRESH:
-                around = measured[3]
-            else:
-                d = surface_distance(obj, world, camera, tileset)
-                around = max(d, 0.0) / s if d is not None else 0.0
-        # How far the view may move before it's selected for again: a share of the drone's distance to the ground, or
-        # for another view, of its distance to its nearest tile
-        nearest = around if around > 0.0 else tileset.nearest(last, camera_m) if last is not None else 1.0
-        selection = tileset.selection(name, camera_m, forward, planes, K, float(setting(obj, "tiles_error")), nearest,
-                                      around, bool(setting(obj, "tiles_motion")))
-        if drone_view:
-            tileset.last_draw = selection.ground
-            tileset.last_fallbacks = selection.ground_fallbacks
-            tileset.last_holes = selection.ground_holes
-        tileset.last_shown = selection.shown
+            ground = ground_of(obj)
+            around = ground.measured()
+            if around is None:
+                around = max(ground.distance(tileset.core, camera_m) or 0.0, 0.0)
+        shown = tileset.select(f"{obj.name} {width}x{height}", camera_m, forward, planes, K,
+                               float(setting(obj, "tiles_error")), drone_view, around,
+                               bool(setting(obj, "tiles_motion")))
         values = tiles3d.frame_values(view_projection, world_from_map, fog)
         with target():
             gpu.state.depth_test_set('LESS_EQUAL')
             gpu.state.depth_mask_set(True)
             gpu.state.face_culling_set('NONE')
-            tileset.draw(selection.draw, camera_m, s, values, selection.fallbacks)
-        tileset.start_selections()
-        return selection
+            tileset.draw(shown, camera_m, s, values)
+        return shown
 
     def planet_tiles(self, obj, planet, world, plan, camera, ray_matrix, pixel_size, bias):
         """The planet's tiles in view (the core's PlanetTiles.view(), about a millisecond), worked out again once the
@@ -2087,7 +1804,7 @@ class Floor:
         tileset = tiles_of(obj)
         if tileset is not None:
             # The attribution the tiles' terms require, always (under the info line)
-            tiles3d.draw_attribution(tileset, tileset.last_shown, ui_scale)
+            tiles3d.draw_attribution(tileset, ui_scale)
         if not setting(obj, "show_info"):
             return
         plan = self.plans.get(obj.name)
@@ -2105,7 +1822,8 @@ class Floor:
             text += (f"  planet {'under' if plan.on_planet else 'covered'}, {p.tiles.loads} tiles loaded, "
                      f"{p.missing} to load")
         if tileset is not None:
-            text += f"  3D {len(tileset.last_shown)} drawn, {tileset.info()}, lift {lift_of(obj) * tiles3d.RADIUS:.0f} m"
+            drawn = tileset.last_shown.count if tileset.last_shown is not None else 0
+            text += f"  3D {drawn} drawn, {tileset.core.info()}, lift {lift_of(obj) * tiles3d.RADIUS:.0f} m"
         blf.size(0, 13)
         blf.color(0, 1.0, 1.0, 1.0, 0.85)
         blf.position(0, 12, 32 if tileset is None else 34.0 * ui_scale, 0)
@@ -2166,9 +1884,6 @@ def forget(_dummy=None):
     _worlds.clear()
     _to_map.clear()
     _grounds.clear()
-    _ground_last.clear()
-    _nearest.clear()
-    _bases.clear()
     _floor = None
     planets.forget()
 
