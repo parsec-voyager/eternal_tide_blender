@@ -125,8 +125,9 @@ Gotchas:
 
 The core's flight (`crates/flight`, the same as Godot's) flies the drone through `eternal_return/core_flight.py`, once a
 frame (not per tick: 100 Hz ticks against 60 Hz frames juddered). A map's loops and recenters are the add-on's own
-decisions, the core's drone moved through `flight.rig_moved()`. It needs core 0.33.0. The add-on had a flight of its own
-until December 2026; its last commit is `OWN_FLIGHT` in `tools/core_flight_check.py`.
+decisions, the core's drone moved through `flight.rig_moved()`. It needs core 0.34.0 (before it, orbit
+deep on a map turned the drone about a center too far off). The add-on had a flight of its own until December 2026; its
+last commit is `OWN_FLIGHT` in `tools/core_flight_check.py`.
 
 - `tools/core_flight_check.py` flies the core repo's recorded scenarios (with TILTED, LONGER, MOVED and MORE:
   recordings, parented drones, Ground, a moving target, the camera's limits, Wrap, altitude), its map dives (when
