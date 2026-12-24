@@ -1,0 +1,21 @@
+diff --git a/crates/engine/src/bars.rs b/crates/engine/src/bars.rs
+index 8096f1f..a3cc854 100644
+--- a/crates/engine/src/bars.rs
++++ b/crates/engine/src/bars.rs
+@@ -301,6 +301,7 @@ fn split_along(polygon: &[[f64; 2]], spacing: f64, seen: [f64; 2], step: f64, sp
+         return None;
+     }
+     let spacing = most(spacing, (hi - lo) / MAX_PIECES);
++    let end = 1e-9 * (hi - lo);
+     let mut cuts = Vec::new();
+     for j in 0..MAX_BANDS {
+         let s = spacing * 2.0f64.powi(j as i32);
+@@ -313,7 +314,7 @@ fn split_along(polygon: &[[f64; 2]], spacing: f64, seen: [f64; 2], step: f64, sp
+             let n = if n.is_nan() { 0 } else { n.clamp(0.0, MAX_PIECES) as usize };
+             for index in 0..n {
+                 let at = (first + index as f64) * s;
+-                if at > lo && at < hi {
++                if at > lo + end && at < hi - end {
+                     cuts.push(at);
+                 }
+             }
