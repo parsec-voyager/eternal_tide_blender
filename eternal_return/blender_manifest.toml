@@ -29,9 +29,9 @@ wheels = [
   "./wheels/pysdl2_dll-2.30.10-py2.py3-none-manylinux_2_28_x86_64.whl",
   "./wheels/pysdl2_dll-2.30.10-py2.py3-none-win_amd64.whl",
   "./wheels/PySDL2-0.9.17-py3-none-any.whl",
-  "./wheels/eternal_return_core-0.32.0-cp311-abi3-macosx_11_0_arm64.whl",
-  "./wheels/eternal_return_core-0.32.0-cp311-abi3-manylinux_2_28_x86_64.whl",
-  "./wheels/eternal_return_core-0.32.0-cp311-abi3-win_amd64.whl"
+  "./wheels/eternal_return_core-0.33.0-cp311-abi3-macosx_11_0_arm64.whl",
+  "./wheels/eternal_return_core-0.33.0-cp311-abi3-manylinux_2_28_x86_64.whl",
+  "./wheels/eternal_return_core-0.33.0-cp311-abi3-win_amd64.whl"
 ]
 
 [build]
