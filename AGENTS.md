@@ -29,6 +29,8 @@ private-details check; never `git push --no-verify`.
   generally, a loose script nothing imports may be one the user runs by hand: ask about that file by name rather than
   folding it into a list of dead code.
 - Godot's ports behave exactly as the add-on's features do; improvements are proposals to the user.
+- Every sound is off until the pilot picks one (the user's, 23 December 2026). A scene saves its Drone Sound as a
+  number (`sound.py`'s `SLOTS`): the numbers never change, so a choice once made stays.
 - `docs/`: [docs/testing.md](docs/testing.md) (what to run for a change, the flight harness, Fly by the Core,
   measuring Blender's frame time, controllers, the harness's gaps) and [docs/maps.md](docs/maps.md) (building and
   editing maps, keeping the user's changes, mass changes, loops and wraps without a jump, drivers, sky and fog). Keep
