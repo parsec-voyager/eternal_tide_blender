@@ -2,9 +2,9 @@
 add-on's own flight code, and record what the drone camera sees.
 
 The add-on's ER_OT_Fly.tick() runs every 0.01 s of simulated time, as its modal timer does, and the timeline steps
-one frame every 1 / fps, as playback does, so the drone's geometry nodes simulation (the physics) and the frame change
-handler that feeds it the sticks run as in a real flight. Loop, wrap, auto scale, Keep Drone at Origin, braking, clicking
-and scaling configs are all the add-on's own code. The harness only replaces what needs a window or hardware:
+one frame every 1 / fps, as playback does, so the frame change handler that flies the core's drone runs as in a real
+flight. Loop, wrap, auto scale, Keep Drone at Origin, braking, clicking and scaling configs are all the core's and the
+add-on's own code. The harness only replaces what needs a window or hardware:
 
 - SDL: controls.read_axes returns the virtual controller's axes, built from the plan
   through the file's own axis mapping and invert settings, so deadzones, rates, expo and throttle power all apply.
@@ -24,9 +24,10 @@ being inside geometry), and flight.mp4 with --video. A jump cut is a frame that 
 Every frame is also re-rendered with the map as it was a rendered frame earlier: a POP is the map itself changing
 the view (a level switching, a patch moving) by more than POP_MIN, however fast the camera moves, and a jump's "the map
 did N%" says how much of it was the map rather than the camera (moving fast, passing close to something). Each loop
-and wrap is rendered just before and after, at the same instant: a SEAM is one that changes the view. The TIMING
-line at the end is the main thread's time: the start (until the first frame), and each frame's ticks and frame step;
-with --timing (no seam renders) and --realtime, what a real flight spends.
+and recenter of a map is rendered just before and after, at the same instant: a SEAM is one that changes the view (a
+loop or wrap the core makes itself, inside its frame, is only logged, and shows as a jump cut if it isn't seamless).
+The TIMING line at the end is the main thread's time: the start (until the first frame), and each frame's ticks and
+frame step; with --timing (no seam renders) and --realtime, what a real flight spends.
 
 The plan is JSON:
 {
@@ -83,7 +84,7 @@ from fractions import Fraction
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Vector
 
 TICK = 0.01                      # the add-on's modal timer interval
 CENTERED = {"yaw", "pitch", "roll", "scale", "zoom", "camera", "lens_clip"}
@@ -316,9 +317,55 @@ def at_top(m):
     return bool(anchored is not None and hasattr(anchored, "at_top") and anchored.at_top(obj))
 
 
+def log_core_jumps(m, Fly, events, clock, moved):
+    """Fly's frames wrapped to log the core's own jumps, made inside its frame (CoreDrone.frame()): its scene loops
+    (over plain objects: a map's are the add-on's, loop_scale()) and its wraps, told from the pose of its last step
+    before the frame and after it. A loop is a change of the drone's scale by a power of the loop factor, about the
+    point auto scale measures to; a wrap, moves by whole ranges along the wrap's axes. moved as make_operator()'s."""
+    original_controls, original_moves = Fly.held_controls, Fly.map_moves
+    start = {}
+
+    def held_controls(self, dt):
+        # (The last thing fly_frame() asks before the core's frame)
+        start["pose"] = m.core_flight.current.drone.pose
+        return original_controls(self, dt)
+
+    def map_moves(self, on_map):
+        # (The first after it)
+        before, _turn, _frame, scale = start["pose"]
+        after, _turn, _frame, now = m.core_flight.current.drone.pose
+        settings = bpy.context.scene.control_settings
+        loops, shift = 0, Vector()
+        if settings.loop and settings.loop_factor > 1.0 and m.selected_obj_bool and not on_map:
+            loops = round(math.log(now / scale) / math.log(settings.loop_factor))
+        if settings.wrap and not loops:
+            axes = Euler(settings.wrap_rotation).to_matrix()
+            # (each a range's low and high end along its axis; an axis Split Axes leaves out doesn't wrap)
+            ends = [settings.wrap_range] * 3
+            if settings.wrap_split_axes:
+                ends = [getattr(settings, f"wrap_range_{axis}") if getattr(settings, f"wrap_split_axes_{axis}")
+                        else (0.0, 0.0) for axis in "xyz"]
+            ranges = [high - low for low, high in ends]
+            flown = axes.transposed() @ (Vector(after) - Vector(before))
+            shift = axes @ Vector([round(a / r) * r if r > 0.0 else 0.0 for a, r in zip(flown, ranges)])
+        if loops:
+            factor = settings.loop_factor ** loops
+            events.append((clock.t, "LOOP", f"x{factor:g} by the core, seam not measured"))
+            if moved:
+                about = Vector(after) + self.get_selected_object_diff_vector(m.selected_obj)
+                moved(factor, about, about)
+        elif shift.length > 0.0:
+            events.append((clock.t, "WRAP", f"by {tuple(round(c, 3) for c in shift)} by the core, seam not measured"))
+            if moved:
+                moved(1.0, Vector(), shift)
+        original_moves(self, on_map)
+
+    Fly.held_controls, Fly.map_moves = held_controls, map_moves
+
+
 def make_operator(m, events, clock, snap, click_select=None, moved=None, out=None, snap_world=None, timing=False):
     """A plain class with ER_OT_Fly's methods (a registered operator can't be made outside an operator call),
-    wrapped to log loops and wraps, and to measure their seams: the view rendered (by snap(), from the drone camera)
+    wrapped to log loops and recenters, and to measure their seams: the view rendered (by snap(), from the drone camera)
     just before and just after, at the same instant. moved(scale, before, after), if given, is told how each loop, wrap
     and recenter moved the drone camera (scaling by scale, from world location before to after). With timing, loops,
     wraps and recenters are only logged: their seams aren't measured (nothing's rendered then anyway), so the tick does
@@ -375,7 +422,8 @@ def make_operator(m, events, clock, snap, click_select=None, moved=None, out=Non
     Fly.report = lambda self, kind, message: events.append((clock.t, "REPORT", f"{kind} {message}"))
     Fly.click_center_of_viewport = ray_cast_select(m, click_select)
 
-    original_loop_scale, original_wrap = Fly.loop_scale, Fly.wrap
+    original_loop_scale = Fly.loop_scale
+    log_core_jumps(m, Fly, events, clock, moved)
 
     def seam(kind, text, before, after):
         change = block_change(before, after)
@@ -405,27 +453,7 @@ def make_operator(m, events, clock, snap, click_select=None, moved=None, out=Non
             os.replace(os.path.join(out, "loop_state.blend"), os.path.join(out, f"seam_{clock.t:07.3f}_state.blend"))
         return result
 
-    def wrap(self):
-        # Up to date first: a camera matrix left stale by something earlier in the tick read as a jump
-        bpy.context.view_layer.update()
-        start = m.drone_camera.matrix_world.translation.copy()
-        result = original_wrap(self)
-        bpy.context.view_layer.update()
-        jump = m.drone_camera.matrix_world.translation - start
-        if jump.length > 0.0:
-            tell(1.0, start)
-        if jump.length > 10 * m.drone_camera.data.clip_start:
-            # wrap() moves only the Drone object, so moving it back shows the view from just before
-            after = snap()
-            m.drone_obj.matrix_world = Matrix.Translation(-jump) @ m.drone_obj.matrix_world
-            bpy.context.view_layer.update()
-            before = snap()
-            m.drone_obj.matrix_world = Matrix.Translation(jump) @ m.drone_obj.matrix_world
-            bpy.context.view_layer.update()
-            seam("WRAP", f"by {tuple(round(c, 3) for c in jump)}", before, after)
-        return result
-
-    Fly.loop_scale, Fly.wrap = loop_scale, wrap
+    Fly.loop_scale = loop_scale
 
     if timing:
         def loop_scale(self, loop_factor):
@@ -437,72 +465,60 @@ def make_operator(m, events, clock, snap, click_select=None, moved=None, out=Non
             events.append((clock.t, "LOOP", f"x{loop_factor:g}, seam not measured (--timing)"))
             return result
 
-        def wrap(self):
-            start = camera_now()
-            result = original_wrap(self)
-            jump = camera_now() - start
-            if jump.length > 0.0:
-                tell(1.0, start)
-            if jump.length > 10 * m.drone_camera.data.clip_start:
-                events.append((clock.t, "WRAP", f"by {tuple(round(c, 3) for c in jump)}, seam not measured (--timing)"))
+        Fly.loop_scale = loop_scale
+        original_recenter = Fly.recenter_endless
+
+        def recenter_endless(self):
+            camera = camera_now()
+            steps = [m.endless.recenter_steps(obj, camera) for obj in self.endless_maps()]
+            held = anchors(self)
+            result = original_recenter(self)
+            step = next((s for s in steps if any(s)), None)
+            if step is not None:
+                tell(1.0, camera, steps=step)
+                events.append((clock.t, "WRAP", f"endless recenter by {steps} steps, seam not measured (--timing)"))
+            elif held and anchors(self) != held:
+                tell(1.0, camera)
+                events.append((clock.t, "WRAP", "anchor recenter, seam not measured (--timing)"))
             return result
 
-        Fly.loop_scale, Fly.wrap = loop_scale, wrap
-        if hasattr(Fly, "recenter_endless"):
-            original_recenter = Fly.recenter_endless
-
-            def recenter_endless(self):
-                camera = camera_now()
-                steps = [m.endless.recenter_steps(obj, camera) for obj in self.endless_maps()]
-                held = anchors(self)
-                result = original_recenter(self)
-                step = next((s for s in steps if any(s)), None)
-                if step is not None:
-                    tell(1.0, camera, steps=step)
-                    events.append((clock.t, "WRAP", f"endless recenter by {steps} steps, seam not measured (--timing)"))
-                elif held and anchors(self) != held:
-                    tell(1.0, camera)
-                    events.append((clock.t, "WRAP", "anchor recenter, seam not measured (--timing)"))
-                return result
-
-            Fly.recenter_endless = recenter_endless
+        Fly.recenter_endless = recenter_endless
         return Fly()
 
     # An endless map moves the drone back toward its origin and its anchor with it, a wrap of its own: its seam is
     # measured the same way, only when it happens, since snap() renders
-    if hasattr(Fly, "recenter_endless"):
-        original_recenter = Fly.recenter_endless
+    original_recenter = Fly.recenter_endless
 
-        def recenter_endless(self):
-            bpy.context.view_layer.update()
-            camera = m.drone_camera.matrix_world.translation
-            steps = [m.endless.recenter_steps(obj, camera) for obj in self.endless_maps()]
-            if not any(any(s) for s in steps):
-                # A sphere or surface map moves its anchor under the drone and the drone back by as much: a recenter
-                # can't be foreseen cheaply, so the view before it is the map as it was, moved with the drone (the
-                # pop check had each one as a pop of the whole map). Measured as a seam, like the others.
-                held = anchors(self)
-                if not held or snap_world is None:
-                    return original_recenter(self)
-                old_world, start = world_snapshot(m, bpy.context.scene), camera.copy()
-                result = original_recenter(self)
-                if anchors(self) == held:
-                    return result
-                bpy.context.view_layer.update()
-                shift = m.drone_camera.matrix_world.translation - start
-                before = snap_world((({name: Matrix.Translation(shift) @ matrix
-                                       for name, matrix in old_world[0].items()}), *old_world[1:]))
-                tell(1.0, start)
-                seam("WRAP", f"anchor recenter by {tuple(round(c, 3) for c in shift)}", before, snap())
-                return result
-            before, start = snap(), camera.copy()
+    def recenter_endless(self):
+        bpy.context.view_layer.update()
+        camera = m.drone_camera.matrix_world.translation
+        steps = [m.endless.recenter_steps(obj, camera) for obj in self.endless_maps()]
+        if not any(any(s) for s in steps):
+            # A sphere or surface map moves its anchor under the drone and the drone back by as much: a recenter
+            # can't be foreseen cheaply, so the view before it is the map as it was, moved with the drone (the
+            # pop check had each one as a pop of the whole map). Measured as a seam, like the others.
+            held = anchors(self)
+            if not held or snap_world is None:
+                return original_recenter(self)
+            old_world, start = world_snapshot(m, bpy.context.scene), camera.copy()
             result = original_recenter(self)
+            if anchors(self) == held:
+                return result
             bpy.context.view_layer.update()
-            tell(1.0, start, steps=next(s for s in steps if any(s)))
-            seam("WRAP", f"endless recenter by {steps} steps", before, snap())
+            shift = m.drone_camera.matrix_world.translation - start
+            before = snap_world((({name: Matrix.Translation(shift) @ matrix
+                                   for name, matrix in old_world[0].items()}), *old_world[1:]))
+            tell(1.0, start)
+            seam("WRAP", f"anchor recenter by {tuple(round(c, 3) for c in shift)}", before, snap())
             return result
+        before, start = snap(), camera.copy()
+        result = original_recenter(self)
+        bpy.context.view_layer.update()
+        tell(1.0, start, steps=next(s for s in steps if any(s)))
+        seam("WRAP", f"endless recenter by {steps} steps", before, snap())
+        return result
 
-        Fly.recenter_endless = recenter_endless
+    Fly.recenter_endless = recenter_endless
 
     return Fly()
 
@@ -556,15 +572,14 @@ def start_flight(m, op, clock, keep_state=False):
             bpy.app.handlers.frame_change_pre.remove(handler)
         bpy.app.handlers.frame_change_pre.append(m.fractal.follow_eyes)
     context.window_manager.er_fly_modal_running = True
-    op._last_time = clock.t
-    # The flight's path for the HUD's readouts, from where the drone starts (odometer.py)
-    if hasattr(m, "odometer"):
-        context.view_layer.update()
-        op._earths = [obj for obj in m.sphere.sphere_objects(context.scene) if m.sphere.meters_log2(obj) is not None]
-        camera_matrix = m.get_camera_matrix()
-        unit = op.get_unit_log2()
-        op._odometer = m.odometer.Odometer(camera_matrix.translation, unit,
-                                           math.log2(camera_matrix.to_scale().z) + unit, context.scene.frame_current)
+    op._earths = [obj for obj in m.sphere.sphere_objects(context.scene) if m.sphere.meters_log2(obj) is not None]
+
+
+def start_core_flight(op):
+    """The core's drone made where the harness has put the rig (the flight's start makes it once the maps are ready)"""
+    op.keep_scale_limits(bpy.context.scene.control_settings)
+    if not op.start_core_flight(bpy.context):
+        raise RuntimeError("the add-on can't fly by the scene's settings (the REPORT above)")
 
 
 def readout_texts(m):
@@ -1040,6 +1055,7 @@ def main():
         # (Before the first tick, which builds what the map shows first: wrappers set here see the start too)
         if hasattr(probe, "setup"):
             probe.setup(m)
+    start_core_flight(op)
     if args.realtime:
         importlib.import_module(m.__package__ + ".background").enabled = True
     wall_start = time.perf_counter()
@@ -1058,11 +1074,10 @@ def main():
                 origin = start_origin(start)
                 here = origin.inverted() @ m.drone_camera.matrix_world.translation
                 aim(m, origin, here, start["look_at"])
-                if getattr(getattr(m, "core_flight", None), "current", None) is not None:
-                    # Flown by the core (Fly by the Core): its drone made again where the harness turned the rig (as
-                    # a flight starting there), else the core's pose undid the turn
-                    m.core_flight.stop()
-                    op._core = op.start_core_flight(bpy.context)
+                # The core's drone made again where the harness turned the rig (as a flight starting there), else the
+                # core's pose undid the turn
+                start_core_flight(op)
+                op.start_clock(bpy.context.scene)
                 turn_after_click = False
                 events.append((clock.t, "TURN", "the harness turned the camera to look_at (not a jump cut)"))
                 if start.get("track"):
@@ -1097,11 +1112,8 @@ def main():
                 if offset.length > 0.0:
                     tracked["worst"] = max(tracked.get("worst", 0.0), across.length / offset.length)
                 nudge = to_world.to_3x3() @ -across
-                if getattr(getattr(m, "core_flight", None), "current", None) is not None:
-                    # Flown by the core (Fly by the Core): its drone moved with the pilot, as a map's recenter moves it
-                    m.rig_moved(1.0, nudge)
-                else:
-                    m.drone_obj.matrix_world = Matrix.Translation(nudge) @ m.drone_obj.matrix_world
+                # The core's drone moved with the pilot, as a map's recenter moves it
+                m.rig_moved(1.0, nudge)
                 # Seen by the camera now, or the next tick's hooks read the move as a wrap and moved the point with it
                 bpy.context.view_layer.update()
             continue

@@ -1,7 +1,6 @@
 """Flight harness probe (tools/flight_sim.py --probe): the world moved off its first coordinates before the flight
 (flight.move_world_origin(), as Keep Drone at Origin moves it: by 5, -3, 2) and the scene evaluated, as Blender has by
-the time it draws again, for Fly by the Core (core_flight.py) against the add-on's own flight: both must fly the same
-from there."""
+the time it draws again: the flight must be the same from there."""
 import bpy
 
 

@@ -1,6 +1,6 @@
 """Flight harness probe (tools/flight_sim.py --probe): the Drone parented, before the flight, to a Carrier that moves,
-turns and (CARRIER=grow) grows as the timeline plays, as a drone riding on something animated, for Fly by the Core
-(core_flight.CoreDrone.ride()) against the add-on's own flight. CARRIER in the environment: move (an empty, moved 6, -4,
+turns and (CARRIER=grow) grows as the timeline plays, as a drone riding on something animated
+(core_flight.CoreDrone.ride()). CARRIER in the environment: move (an empty, moved 6, -4,
 3 and turned 60 degrees in 2 s), grow (the same, to 1.5 times the size), vertex (the Drone parented to a vertex of a
 mesh that moves so), bone (to an armature's bone), still (an empty turned and half the size, which doesn't move, the
 Drone's own scale twice the world's in it), let_go (move, and the Drone let go after a second, where it is), turn (an

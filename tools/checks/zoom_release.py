@@ -53,7 +53,8 @@ def setup(m):
 
     def convert(raw, scene):
         converted = real(raw, scene)
-        at, size = m.get_camera_matrix().translation, m.drone_obj.matrix_world.to_scale().x
+        # (The core's drone after its last step, not the pose drawn, which is up to a step behind)
+        at, _turn, _frame, size = m.core_flight.current.drone.pose
         off = [abs(at[k] - (0.0, 60.0, 0.0)[k]) - 5.0 for k in range(3)]
         height = sum(max(x, 0.0) ** 2 for x in off) ** 0.5 or -max(off)
         print("TICK", converted["zoom"], size, height / size)

@@ -31,7 +31,7 @@ private-details check; never `git push --no-verify`.
 - Godot's ports behave exactly as the add-on's features do; improvements are proposals to the user.
 - Every sound is off until the pilot picks one (the user's, 23 December 2026). A scene saves its Drone Sound as a
   number (`sound.py`'s `SLOTS`): the numbers never change, so a choice once made stays.
-- `docs/`: [docs/testing.md](docs/testing.md) (what to run for a change, the flight harness, Fly by the Core,
+- `docs/`: [docs/testing.md](docs/testing.md) (what to run for a change, the flight harness, the core's flight,
   measuring Blender's frame time, controllers, the harness's gaps), [docs/maps.md](docs/maps.md) (building and
   editing maps, keeping the user's changes, mass changes, loops and wraps without a jump, drivers, sky and fog) and
   [docs/bridge.md](docs/bridge.md) (changing the file the user has open, the Design panel). Keep them current like this
@@ -67,8 +67,8 @@ is in [docs/testing.md](docs/testing.md).
 - When Blender's own build or scheduling code changes, and once per core version the add-on takes: the full
   `tools/keeping_up.sh` (every kind of map, every mode), against the commit or core before. Never beside a Godot
   test: they share the Mac.
-- A core version also gets `tools/core_flight_check.py` (Fly by the Core against the add-on's own flight: its
-  scenarios, and its map dives by name).
+- A core version, or a change to the flight's own code, also gets `tools/core_flight_check.py` (the core's flight
+  against the commit before: its scenarios, and its map dives by name).
 - `tools/flight_sim.py` flies the real operator's tick headless, at the user's settings; always `--addon working`.
 - A change to `bridge.py`, `design.py` or `tools/bridge.py`: `tools/bridge_check.py` (a minute, a Blender window).
 - Flying (`er.fly`) needs the Blender window, a viewport and a game controller, so it can't run headless.

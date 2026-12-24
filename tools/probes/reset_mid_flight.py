@@ -1,13 +1,12 @@
 """Flight harness probe (tools/flight_sim.py --probe): Reset Scale or Reset Locations pressed mid-flight (the panel's
-operators, flight.ER_OT_ResetScale / ER_OT_ResetLocations, run as the button runs them), for Fly by the Core
-(core_flight.py) against the add-on's own flight: both must keep what the reset did. Flown by the core, the core's
-next frame put its own drone back on the rig, undoing it (its scale, or its place in the world the reset moved).
+operators, flight.ER_OT_ResetScale / ER_OT_ResetLocations, run as the button runs them): the flight must keep what the
+reset did. The core's next frame once put its own drone back on the rig, undoing it (its scale, or its place in the
+world the reset moved).
 
 Before the flight, the world is moved off its first coordinates (flight.move_world_origin(), as Keep Drone at Origin
 moves it), so Reset Locations has something to move back. The scene is evaluated after that move and after the reset,
-as Blender has by the add-on's next tick: without it the add-on's own flight took the drone's places from before each
-move, and the two flights stood the move (6.2) apart, a drift that was the probe's alone. RESET (scale or locations, default locations) and RESET_AT
-(seconds, default 0.8) from the environment. Each frame (after its evaluation), the drawn camera's place from the
+as Blender has by the add-on's next tick. RESET (scale or locations, default locations) and RESET_AT (seconds, default
+0.8) from the environment. Each frame (after its evaluation), the drawn camera's place from the
 Target object (world units) and the Drone's scale; prints a RESET summary line: both just before the reset, the frame
 after it and at the end, and the world offset after.
 """

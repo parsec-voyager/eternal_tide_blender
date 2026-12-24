@@ -1,31 +1,32 @@
-"""Fly by the Core (core_flight.py) against the add-on's own flight: the core repo's recorded features scenarios
-(eternal_return_core's tools/record_reference_features.py: scale, zoom, lens clip, loop, orbit, auto scale, tidal
-lock, on the features scene's cube) flown through this repo's flight harness twice, once by the add-on and once by the
-core (tools/probes/core_flight.py turns it on), and compared frame by frame: the camera's place (world units, and as a
-share of its distance from the target), the drone's scale and the clip planes. They don't match to the bit: the
-add-on's physics steps a frame at a time (1/60 s), the core's a tick at a time (0.01 s). Flown by the core, the probe
-also checks the rig Blender draws shows the core's pose. Some are flown again with Camera Tilt changed mid-flight
-(TILTED: tools/probes/tilt_change.py), the core's flight to follow it as the add-on's does, and some flown longer
-with other settings (LONGER: the scale held at its least without a loop), and some with the world moved off its first
-coordinates before the flight (MOVED). And the flights the core left to the add-on, or flew without some of what it
-does, until 22 December 2026 (MORE): recorded inputs (each replayed after it: tools/probes/replay_exact.py), a parented
-drone (tools/probes/parented.py), the ground, an object that moves over the drone, the Camera control's limits, Scale
-Camera off, and Wrap and the altitude with nothing selected.
+"""The drone's flight by the core (core_flight.py), checked: the core repo's recorded features scenarios
+(eternal_return_core's tools/record_reference_features.py: scale, zoom, lens clip, loop, orbit, auto scale, tidal lock,
+on the features scene's cube) flown through this repo's flight harness (tools/probes/core_flight.py logs them), the rig
+Blender draws against the core's pose. Some are flown again with Camera Tilt changed mid-flight (TILTED:
+tools/probes/tilt_change.py), some longer with other settings (LONGER: the scale held at its least without a loop), and
+some with the world moved off its first coordinates before the flight (MOVED). And flights of their own (MORE): recorded
+inputs (each replayed after it: tools/probes/replay_exact.py), a parented drone (tools/probes/parented.py), the ground,
+an object that moves over the drone, the Camera control's limits, Scale Camera off, and Wrap and the altitude with
+nothing selected.
 
-With --baseline <repo>, the add-on's flight is also flown by another checkout's add-on (the commit before, say) and
-compared to this one's with the switch off: they must match exactly.
+With --baseline <repo>, each is also flown by another checkout's add-on (the commit before, say), and must match
+exactly.
+
+With --own <repo>, it's compared frame by frame with the flight the add-on had of its own, which went in OWN_FLIGHT's
+next commit: the camera's place (world units, and as a share of its distance from the target), the drone's scale and the
+clip planes. <repo> is a checkout from before that (git worktree add <repo> <OWN_FLIGHT>, its wheels fetched). The two
+don't match to the bit: that flight's physics stepped a frame at a time (1/60 s), the core's steps 0.01 s at a time.
 
 The maps (MAPS: the core repo's shadow run's dives, tools/core_shadow_all.py's, at a surface map, a sphere, the Earth,
 an endless fractal, a Mandelbrot floor and an Earth of 3D tiles) fly the same way, the map's loops and recenters the
-host's, relabeling the core's drone. Their places don't compare (each loop and recenter relabels the world, the two
-flights a frame apart at times), so they're compared by what a relabel leaves as it was: the drone's height over the
-map in drone scales, and its depth (log2 of its true scale); and each flight's worst change of them from one frame to
-the next, a jump at a loop showing there. Over a Mandelbrot floor, also how far each flight's drone moves in the set
-from one frame to the next (the c under it and the zoom): a floor that didn't follow a loop jumps there.
+add-on's, relabeling the core's drone. Two flights' places don't compare (each loop and recenter relabels the world, the
+two a frame apart at times), so they're compared by what a relabel leaves as it was: the drone's height over the map in
+drone scales, and its depth (log2 of its true scale); and each flight's worst change of them from one frame to the next,
+a jump at a loop showing there. Over a Mandelbrot floor, also how far each flight's drone moves in the set from one
+frame to the next (the c under it and the zoom): a floor that didn't follow a loop jumps there.
 
 Run with the system Python, from anywhere:
 
-    python3 tools/core_flight_check.py <work dir> [--baseline <repo>] [scenario or map ...]
+    python3 tools/core_flight_check.py <work dir> [--baseline <repo>] [--own <repo>] [scenario or map ...]
 
 The features scene (~/blender_tests/features_vectors/features.blend) and each map flown are copied into the work dir
 (opened and saved there, their relative paths remapped to the originals); nothing else is written.
@@ -41,6 +42,8 @@ from fractions import Fraction
 
 # (Another machine's by the environment: a cloud session's bpy module behind a script that takes Blender's arguments)
 BLENDER = os.environ.get("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
+# The last commit with the add-on's own flight (--own)
+OWN_FLIGHT = "f6fc22c"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.environ.get("CORE_REPO", os.path.expanduser("~/workspaces/eternal_tide"))
 SCENE = os.environ.get("FEATURES_SCENE", os.path.expanduser("~/blender_tests/features_vectors/features.blend"))
@@ -80,7 +83,7 @@ MAPS = {
 }
 # The same dives recorded (Record), each replayed after it (tools/probes/replay_exact.py): a map's loop moves the drone
 # and then updates the scene, which reads a recorded Drone back from its keys. Keyed only at the frame's end, the drone
-# was back where it was before each loop: 20,000 units out in 8 s on a sphere map. (The add-on's own flight keys it at
+# was back where it was before each loop: 20,000 units out in 8 s on a sphere map. (The add-on's own flight keyed it at
 # the end of a tick: its recordings of a dive have the camera tens of drone scales off for a frame at the loops.)
 RECORDED = {"darb_record": "darb_dive", "sphere_record": "sphere_dive", "mandelbrot_record": "mandelbrot_dive"}
 for _name, _dive in RECORDED.items():
@@ -126,8 +129,8 @@ MAPS["torus_orbit"] = (MAPS["darb_dive"][0], {
                {"t": 12.5, "orbit": 0.0, "yaw": 0.0}]})
 # Recorded scenarios flown again with Camera Tilt changed from 90 to 60 degrees halfway (tools/probes/tilt_change.py),
 # name: (the scenario, its duration, its sticks in place of its own or None, more probes). Orbiting about the drone's
-# axes (the camera's), the yaw stick turns the drone about the camera's Z, which the tilt turns: a flight by the core
-# that kept the camera's old turn on the drone orbits off the add-on's, and looks the old way. At rest (no sticks but
+# axes (the camera's), the yaw stick turns the drone about the camera's Z, which the tilt turns: a flight that kept the
+# camera's old turn on the drone orbits the old way, and looks it. At rest (no sticks but
 # the click, zero gravity: tools/probes/zero_gravity.py), nothing of the drone's pose changes, and the core's write()
 # skips such frames: the camera must turn all the same.
 CLICK = [{"t": 0.0, "click": 0.0}, {"t": 0.02, "click": 1.0}]
@@ -135,17 +138,16 @@ TILTED = {"orbit_yaw_tilted": ("orbit_yaw", 1.0, None, ()),
           "rest_tilted": ("orbit_yaw", 1.5, CLICK, ("zero_gravity",))}
 
 # Recorded scenarios flown again longer with other settings, name: (the scenario, its settings in place of its own, its
-# duration). The scale control held down for 20 s, the scene not looping: Blender draws the drone in float32, so both
-# flights hold it at the add-on's least scale (scaling_settings.DEFAULT_MIN_SCALE); the core's float64 flight, not
-# held, shrank on past it (its float32 matrix a scale of 0 by 25 s: core_flight.held_limits()).
+# duration). The scale control held down for 20 s, the scene not looping: Blender draws the drone in float32, so it's
+# held at the add-on's least scale (scaling_settings.DEFAULT_MIN_SCALE); the core's float64 flight, not held, shrank on
+# past it (its float32 matrix a scale of 0 by 25 s: core_flight.scale_limits()).
 LONGER = {"scale_down_held": ("scale_loop", {"loop": False}, 20.0)}
 
 # Recorded scenarios flown again with the world moved off its first coordinates before the flight (Keep Drone at
-# Origin's move: tools/probes/world_moved.py), name: (the scenario, the probe). The two flights must agree as they do
-# unmoved. With the scene not evaluated after the move (world_moved_stale.py) the add-on's own flight starts from the
-# drone's old place in the harness, so the places are the move (6.2) apart throughout: there the check is the rig
-# against the core's pose, which was 28 off after a second of scaling up (the core's flight started from the Drone
-# object's stale matrix_world).
+# Origin's move: tools/probes/world_moved.py), name: (the scenario, the probe). It must fly as it does unmoved. With the
+# scene not evaluated after the move (world_moved_stale.py), the check is the rig against the core's pose, which was 28
+# off after a second of scaling up (the core's flight started from the Drone object's stale matrix_world; the add-on's
+# own flight started from the drone's old place in the harness, the move, 6.2, apart throughout).
 MOVED = {"scale_up_moved": ("scale_up", "world_moved"), "auto_scale_moved": ("auto_scale_capped", "world_moved"),
          "scale_up_moved_stale": ("scale_up", "world_moved_stale")}
 
@@ -178,8 +180,8 @@ MORE = {
                                                            {"t": 2.4, "scale": 0.6}, {"t": 4.0, "throttle": -0.5}],
                               duration=4.0, probes=("replay_exact",)),
     # Looping, orbiting and tidally locked, far enough for a recenter (500 drone units) and for Keep Drone at Origin.
-    # The add-on's own flight, recording, forgets a loop's move of the drone in the same frame and loops again in the
-    # next, with the clip planes scaled twice: they stay 4 times too far out, and the timeline has a frame out of
+    # The add-on's own flight, recording, forgot a loop's move of the drone in the same frame and looped again in the
+    # next, with the clip planes scaled twice: they stayed 4 times too far out, and the timeline had a frame out of
     # place.
     "record_loops": dict(RECORD, settings={"keep_drone_at_origin": True, "tidal_lock": True, "loop": True,
                                            "loop_factor": 4.0, "min_scale": 0.5, "max_scale": 2.0},
@@ -211,8 +213,8 @@ MORE = {
     "parented_at_limit": RIDE("still", settings={"loop": True, "loop_factor": 4.0, "min_scale": 0.25, "max_scale": 2.0},
                               sticks=CLICK),
     "parented_record": RIDE("grow", probes=("parented", "replay_exact"), **RECORD),
-    # The world's floor (Ground Height), flown into. The add-on's own flight compares it with the Drone object's own Z,
-    # world Y on the drone Add Drone builds: it goes through.
+    # The world's floor (Ground Height), flown into. The add-on's own flight compared it with the Drone object's own
+    # Z, world Y on the drone Add Drone builds: it went through.
     "ground": {"start": {"location": [0.0, 0.0, 3.0], "look_at": [0.0, 1.0, -12.0], "scale": 1.0}, "duration": 3.0,
                "sticks": [{"t": 0.0, "throttle": 0.0}, {"t": 0.3, "throttle": 0.5}], "probes": ("drone_physics",),
                "env": PHYSICS(ground=True, ground_height=1.0)},
@@ -226,8 +228,8 @@ MORE = {
     "scale_camera_off": {"settings": {"scale_camera": False}, "duration": 1.0,
                          "sticks": CLICK + [{"t": 0.0, "scale": 0.0}, {"t": 0.05, "scale": 0.8}]},
     # Wrap with nothing selected, the world moved: about the world's first origin, so every place of a flight (they're
-    # in its coordinates) is within 10 of it, but for a frame's flight. (A wrap a frame apart puts the two flights a
-    # range apart there.)
+    # in its coordinates) is within 10 of it, but for a frame's flight. (Against another flight, a wrap a frame apart
+    # puts the two a range apart there.)
     "wrap_nothing": dict(NOTHING, sticks=CLICK + [{"t": 0.1, "throttle": 0.0}, {"t": 0.2, "throttle": 1.0}],
                          duration=4.0, probes=("world_moved", "settings_change"), env=WRAP),
     "altitude_moved": dict(NOTHING, sticks=CLICK + [{"t": 0.1, "throttle": 0.0}, {"t": 0.2, "throttle": 0.5}],
@@ -245,8 +247,9 @@ def scenarios():
 
 
 def fly(repo, scene, plan, out, core, probes=(), more_env=None):
-    """One flight through repo's harness and add-on, with more probes (tools/probes/) after the core_flight one, and
-    what they read from the environment; the probe's log, or None (with the output's tail printed)"""
+    """One flight through repo's harness and add-on, by the core (core: a checkout from before the add-on's own flight
+    went has a switch for it) or by the add-on, with more probes (tools/probes/) after the core_flight one, and what
+    they read from the environment; the probe's log, or None (with the output's tail printed)"""
     # (a key that isn't one: headless, no tile streams, but an Earth of 3D tiles never asks Google with the real one)
     env = dict(os.environ, CORE_FLIGHT="1" if core else "0", GOOGLE_MAPS_API_KEY="no-key-in-tests",
                **(more_env or {}))
@@ -314,10 +317,25 @@ def span(log):
     return ", ".join(f"{min(axis):.1f} to {max(axis):.1f}" for axis in axes)
 
 
-def replayed(addon, core):
-    """What tools/probes/replay_exact.py said of each flight's recording, if they were recorded"""
-    return "".join(f"; replayed, {whose}: {log['replay']}" for whose, log in (("add-on", addon), ("core", core))
-                   if log["replay"])
+def summary(name, core):
+    """A flight by the core on its own: where it ended, whether the rig Blender draws shows the core's pose, its loops,
+    its main thread's time, and what the other probes said of it (a recording's replay)"""
+    end = core["frames"][-1]
+    line = (f"CHECK {name}: {len(core['frames'])} frames, end scale {end['scale']:.4g}, selected "
+            f"{end['selected'] or '-'}; rig against the core's pose: place {core['worst_place']:.1e}, turn "
+            f"{core['worst_turn']:.1e}; loops at frames {loops(core)}; ms a frame, ticks + frame step, median "
+            f"{core['tick_ms']}")
+    if core["tilt"] is not None:
+        line += f"; tilt {core['tilt']}"
+    if core["replay"]:
+        line += f"; replayed: {core['replay']}"
+    return line
+
+
+def against_baseline(core, before):
+    """Whether another checkout's flight by the core is this one's, exactly"""
+    same = before is not None and before["frames"] == core["frames"]
+    return f"; against the baseline: {'the same' if same else 'DIFFERENT'}"
 
 
 def map_compare(a, b):
@@ -369,8 +387,9 @@ def mandelbrot_compare(a, b):
     return None if first is None or second is None else (*first, *second)
 
 
-def fly_map(name, path, plan, work, baseline):
-    """A map's dive (MAPS) by the add-on and by the core, compared (map_compare()), in a copy of the map"""
+def fly_map(name, path, plan, work, baseline, own):
+    """A map's dive (MAPS), in a copy of the map: checked (summary()), against another checkout's flight by the core,
+    and against the add-on's own (map_compare())"""
     scene = os.path.join(work, name + ".blend")
     # (Zoom, which a map's drone leaves unmapped, takes the lens clip's axis there)
     zoomed = ("c = bpy.context.scene.control_axes\nc.zoom, c.lens_clip = c.lens_clip, 'none'\n"
@@ -389,40 +408,45 @@ def fly_map(name, path, plan, work, baseline):
     env = settings
     if name in RIDDEN:
         probes, env = ("parented",), {"CARRIER": "turn"}
-    addon = fly(REPO, scene, plan_path, os.path.join(work, name + "_addon"), False, probes, env)
     core = fly(REPO, scene, plan_path, os.path.join(work, name + "_core"), True, probes, env)
-    if addon is None or core is None:
-        print(f"CHECK {name}: a flight failed")
+    if core is None:
+        print(f"CHECK {name}: the flight failed")
         return None
-    height, depth, frames, (jump_a, step_a), (jump_c, step_c) = map_compare(addon, core)
-    end_a, end_c = addon["frames"][-1], core["frames"][-1]
-    line = (f"CHECK {name}: modes {addon['mode']}/{core['mode']}, {frames} frames on the map; core against add-on: "
-            f"height {height:.2%}, depth {depth:.3g} (log2); end height {end_a.get('height', 0):.4g}/"
-            f"{end_c.get('height', 0):.4g} drone scales, depth {end_a.get('depth', 0):.4g}/{end_c.get('depth', 0):.4g}; "
-            f"worst frame to frame, add-on/core: height {jump_a:.2%}/{jump_c:.2%}, depth {step_a:.3g}/{step_c:.3g}, "
-            f"the view's turn {view_jerk(addon):.2g}/{view_jerk(core):.2g} degrees; "
-            f"rig against the core's pose: place {core['worst_place']:.1e}, turn {core['worst_turn']:.1e}; loops "
-            f"{len(loops(addon))}/{len(loops(core))}; ms a frame, ticks + frame step, median "
-            f"{addon['tick_ms']}/{core['tick_ms']}")
-    in_set = mandelbrot_compare(addon, core)
-    if in_set is not None:
-        line += (f"; in the Mandelbrot set, worst frame to frame, add-on/core: c below moved {in_set[0]:.3g}/"
-                 f"{in_set[2]:.3g} drone scales, zoom {in_set[1]:.3g}/{in_set[3]:.3g} (log2); end zoom "
-                 f"{end_a.get('zoom', 0):.4g}/{end_c.get('zoom', 0):.4g}")
-    line += replayed(addon, core)
+    end = core["frames"][-1]
+    _, _, _, _, (jump, step) = map_compare(core, core)
+    line = (f"{summary(name, core)}; end height {end.get('height', 0):.4g} drone scales, depth "
+            f"{end.get('depth', 0):.4g}; worst frame to frame: height {jump:.2%}, depth {step:.3g}, the view's turn "
+            f"{view_jerk(core):.2g} degrees")
     if baseline:
-        before = fly(os.path.abspath(baseline), scene, plan_path, os.path.join(work, name + "_baseline"), False, probes,
-                     env)
-        same = before is not None and before["frames"] == addon["frames"]
-        line += f"; switch off against the baseline: {'the same' if same else 'DIFFERENT'}"
+        line += against_baseline(core, fly(os.path.abspath(baseline), scene, plan_path,
+                                           os.path.join(work, name + "_baseline"), True, probes, env))
+    results = {"core": core}
+    addon = (fly(os.path.abspath(own), scene, plan_path, os.path.join(work, name + "_addon"), False, probes, env)
+             if own else None)
+    if addon is not None:
+        results["addon"] = addon
+        height, depth, frames, (jump_a, step_a), _ = map_compare(addon, core)
+        end_a = addon["frames"][-1]
+        line += (f"; against the add-on's own flight ({addon['mode']}), {frames} frames on the map: height "
+                 f"{height:.2%}, depth {depth:.3g} (log2), its end height {end_a.get('height', 0):.4g}, depth "
+                 f"{end_a.get('depth', 0):.4g}; its worst frame to frame: height {jump_a:.2%}, depth "
+                 f"{step_a:.3g}, the view's turn {view_jerk(addon):.2g} degrees; its loops {len(loops(addon))}, ms a frame {addon['tick_ms']}")
+        in_set = mandelbrot_compare(addon, core)
+        if in_set is not None:
+            line += (f"; in the Mandelbrot set, worst frame to frame, add-on/core: c below moved {in_set[0]:.3g}/"
+                     f"{in_set[2]:.3g} drone scales, zoom {in_set[1]:.3g}/{in_set[3]:.3g} (log2); end zoom "
+                     f"{end_a.get('zoom', 0):.4g}/{end.get('zoom', 0):.4g}")
+        if addon["replay"]:
+            line += f"; its replay: {addon['replay']}"
     print(line, flush=True)
-    return {"addon": addon, "core": core}
+    return results
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("work")
-    parser.add_argument("--baseline", help="another checkout whose add-on the switch-off flights must match exactly")
+    parser.add_argument("--baseline", help="another checkout, whose flights by the core these must match exactly")
+    parser.add_argument("--own", help=f"a checkout of {OWN_FLIGHT} or before, whose add-on's own flight to compare with")
     parser.add_argument("only", nargs="*")
     args = parser.parse_args()
     work = os.path.abspath(args.work)
@@ -433,7 +457,7 @@ def main():
     results = {}
     for name, (path, plan) in MAPS.items():
         if name in args.only:
-            results[name] = fly_map(name, path, plan, work, args.baseline)
+            results[name] = fly_map(name, path, plan, work, args.baseline, args.own)
     runs = [(name, scenario, ()) for name, scenario in all_scenarios.items()]
     runs += [(name, all_scenarios[base][:2] + (sticks or all_scenarios[base][2], duration) + all_scenarios[base][4:],
               tuple(probes) + ("tilt_change",))
@@ -459,35 +483,37 @@ def main():
             json.dump({"start": more.get("start", starts.get(name, start)), "settings": settings, "duration": duration,
                        "other_settings": more.get("other_settings", {}), "sticks": sticks}, f)
         env = more.get("env")
-        addon = fly(REPO, scene, plan, os.path.join(work, name + "_addon"), False, probes, env)
         core = fly(REPO, scene, plan, os.path.join(work, name + "_core"), True, probes, env)
-        if addon is None or core is None:
-            print(f"CHECK {name}: a flight failed")
+        if core is None:
+            print(f"CHECK {name}: the flight failed")
             continue
-        place, share, scale, clip, frames = compare(addon, core)
-        step_place, step_share, step_scale, step_clip, _frames = compare(addon, core, step=True)
-        end_a, end_c = addon["frames"][-1], core["frames"][-1]
-        line = (f"CHECK {name}: modes {addon['mode']}/{core['mode']}, {frames} frames; core against add-on: place "
-                f"{place:.3g} ({share:.2%} of the distance to the target), scale {scale:.2%}, clip {clip:.2%}; end "
-                f"scale {end_a['scale']:.4g}/{end_c['scale']:.4g}, selected {end_a['selected'] or '-'}/"
-                f"{end_c['selected'] or '-'}; the core's last step against the add-on: place {step_place:.3g} "
-                f"({step_share:.2%}), scale {step_scale:.2%}, clip {step_clip:.2%}; rig against the core's pose: "
-                f"place {core['worst_place']:.1e}, turn {core['worst_turn']:.1e}; loops at frames {loops(addon)}/"
-                f"{loops(core)}; ms a frame, ticks + frame step, median {addon['tick_ms']}/{core['tick_ms']}")
-        if core["tilt"] is not None:
-            line += f"; tilt, add-on/core: {addon['tilt']} / {core['tilt']}"
-        if name in MORE:
-            line += "; " + other(addon, core)
+        line, results[name] = summary(name, core), {"core": core}
         if env is WRAP:
-            line += f"; places, add-on/core: {span(addon)} / {span(core)}"
-        line += replayed(addon, core)
+            line += f"; places {span(core)}"
         if args.baseline:
-            before = fly(os.path.abspath(args.baseline), scene, plan, os.path.join(work, name + "_baseline"), False,
-                         probes, env)
-            same = before is not None and before["frames"] == addon["frames"]
-            line += f"; switch off against the baseline: {'the same' if same else 'DIFFERENT'}"
-        print(line)
-        results[name] = {"addon": addon, "core": core}
+            line += against_baseline(core, fly(os.path.abspath(args.baseline), scene, plan,
+                                               os.path.join(work, name + "_baseline"), True, probes, env))
+        addon = (fly(os.path.abspath(args.own), scene, plan, os.path.join(work, name + "_addon"), False, probes, env)
+                 if args.own else None)
+        if addon is not None:
+            results[name]["addon"] = addon
+            place, share, scale, clip, frames = compare(addon, core)
+            step_place, step_share, step_scale, step_clip, _frames = compare(addon, core, step=True)
+            end = addon["frames"][-1]
+            line += (f"; against the add-on's own flight ({addon['mode']}), {frames} frames: place {place:.3g} "
+                     f"({share:.2%} of the distance to the target), scale {scale:.2%}, clip {clip:.2%}; its end scale "
+                     f"{end['scale']:.4g}, selected {end['selected'] or '-'}, loops at frames {loops(addon)}, ms a "
+                     f"frame {addon['tick_ms']}; the core's last step against it: place {step_place:.3g} "
+                     f"({step_share:.2%}), scale {step_scale:.2%}, clip {step_clip:.2%}")
+            if addon["tilt"] is not None:
+                line += f"; its tilt {addon['tilt']}"
+            if name in MORE:
+                line += "; " + other(addon, core)
+            if env is WRAP:
+                line += f"; its places {span(addon)}"
+            if addon["replay"]:
+                line += f"; its replay: {addon['replay']}"
+        print(line, flush=True)
     with open(os.path.join(work, "results.json"), "w") as f:
         json.dump(results, f)
 

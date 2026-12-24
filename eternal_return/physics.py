@@ -1,26 +1,28 @@
-"""The drone's flight on the Eternal Tide core (the eternal_return_core wheel).
+"""The drone's physics on the rig, and recorded flights replayed, by the Eternal Tide core (the eternal_return_core
+wheel).
 
-The core is one pure function, step(state, commands, params, dt), in float64: gravity, the turn for the step, thrust,
-drag, the move, and the ground, in the Drone object's space (see eternal_return_core's spec/physics.md, and its
-reference flights in vectors/, which it flies to float32 precision). rig.py builds the drone.
+The core's physics is one pure function, step(state, commands, params, dt), in float64: gravity, the turn for the step,
+thrust, drag, the move, and the ground, in the Drone object's space (see eternal_return_core's spec/physics.md, and its
+reference flights in vectors/, which it flies to float32 precision). Its flight (core_flight.py) steps it inside the
+core; here, a recording's replay does. rig.py builds the drone.
 
 The Drone's mesh is one flat triangle, the rest triangle (REST_KEY), and the Drone_Camera is parented to its three
-vertices. Once a frame, before the frame is evaluated (flight.fly_frame()), the drone's state is stepped, and the mesh's
-vertices are set to the rest triangle under the new orientation and position, with the "vel" attribute
+vertices. Once a frame, before the frame is evaluated (flight.fly_frame(), or replay()), the mesh's vertices are set to
+the rest triangle under the drone's new orientation and position (write()), with the "vel" attribute
 (velocity.VELOCITY_ATTRIBUTE) the HUD's velocity marker reads. The camera then follows. The mesh stays where a flight
 left it: the next flight starts from the same position, orientation and velocity (take_over() reads them back from the
 mesh), and the view doesn't move in between.
 
-The physics settings are the scene's (DronePhysics, scene.drone_physics, in the Drone panel), read every frame, so the
-panel changes them mid-flight. Brake raises the air density for as long as it holds (brake_density). The flight mode is
-the scene's controls, and the gravity the add-on's pull toward the selected object (gravity.py).
+The physics settings are the scene's (DronePhysics, scene.drone_physics, in the Drone panel), which the core's flight is
+made from, again whenever they change (core_flight.CoreDrone.flight()), so the panel changes them mid-flight.
 
-Recording inputs keys everything the core is given each frame onto the Drone object (DroneRecording,
+Recording inputs keys everything a step of the physics is given each frame onto the Drone object (DroneRecording,
 obj.drone_recording: the commands and the physics settings), along with the Drone object's own transform, which
 scaling, orbit, recenters and Keep Drone at Origin move, in an action of its own (RECORDING_KEY holds where it started).
 Playing the timeline replays it (replay()): the same steps from the same start, so a replay is the flight, exactly: the
-recorded flight itself flies on the float32 values the keyframes hold. The keyed sticks can be edited in the Graph
-Editor, and the replay flies them. Bake Animation bakes the replay into an editable camera.
+recorded flight itself is drawn from the float32 values the keyframes hold (core_flight.CoreDrone.record()). The keyed
+sticks can be edited in the Graph Editor, and the replay flies them. Bake Animation bakes the replay into an editable
+camera.
 """
 import math
 
@@ -55,15 +57,11 @@ RECORDING_NAME = "Drone Recording"
 
 # The drone's state while flying (a core.DroneState), else None
 state = None
-# The frame state was last stepped into or read for. Blender runs the frame change handlers again for a frame it
-# renders: only a step to the next frame is flight.
+# The frame the drone was last flown into, or its state read for. Blender runs the frame change handlers again for a
+# frame it renders: only a step to the next frame is flight.
 frame = None
-# The stick settings of the last tick (a core.StickSettings), for the flight mode's physics
-settings = None
 # The frame the last recenter happened on, and by how much in the Drone object's space (for the flight harness)
 recentered = None
-# The air density brake holds while it brakes (flight.FlightFeatures.brake()), else None for the scene's own
-brake_density = None
 # The recording being keyed while flying with Record on (a Recording), else None
 recording = None
 # What replay() last showed: (the recording's action pointer, start frame), the frame, and the state there
@@ -138,9 +136,6 @@ CHANNELS = (("thrust", 1), ("pitch_rate", 1), ("roll_rate", 1), ("yaw_rate", 1),
             ("angle_limit", 1), ("approach", 1))
 # What a channel was on a frame of a recording made before the channel was: every other one 0
 UNKEYED = {"approach": 1.0}
-# With auto scale, a step's move carries the drone at most this share of the way to what auto scale measures to (the
-# core's MOST_APPROACH, features.rs)
-MOST_APPROACH = 0.5
 # What the HUD showed on a recorded frame, as keyed: held from frame to frame
 HUD_CHANNELS = (("hud_axes", 4), ("hud_altitude", 2), ("hud_speed", 1), ("hud_scale", 1), ("hud_scale_speed", 1))
 
@@ -208,11 +203,11 @@ def take_over(drone_obj, scene, depsgraph, record):
     """Start flying from where the drone is: its position, orientation and velocity as shown now. With record, the
     flight is recorded from here (Recording); without, a recording the Drone was replaying is put aside, kept in the
     file (its keyed transform would hold the Drone in place)."""
-    global state, frame, recentered, brake_density, recording, _replayed
+    global state, frame, recentered, recording, _replayed
     state = read_state(drone_obj, depsgraph)
     keep_rest(drone_obj.data)
     frame = scene.frame_current
-    recentered = brake_density = None
+    recentered = None
     _replayed = None
     put_aside_recording(drone_obj)
     recording = Recording.start(drone_obj, scene, state) if record else None
@@ -231,10 +226,10 @@ def reset(drone_obj):
 
 def stop():
     """End a flight. The mesh stays as the flight left it, for the next one."""
-    global state, frame, settings, brake_density, recording
+    global state, frame, recording
     if recording is not None:
         recording.finish()
-    state = frame = settings = brake_density = recording = None
+    state = frame = recording = None
 
 
 def stick_settings(scene):
@@ -260,45 +255,20 @@ def stick_settings(scene):
 
 def sticks_to_commands(dict_controls_raw, scene):
     """The four flight axes' raw sticks as the core's commands: thrust in newtons and rates in radians a second, keyed
-    as flight.dict_controls keys them. Keeps the settings for the flight mode's physics (step_frame())."""
-    global settings
-    settings = stick_settings(scene)
+    as flight.dict_controls keys them"""
     sticks = core.Sticks(**{axis: float(dict_controls_raw.get(axis, 0.0))
                             for axis in ("throttle", "yaw", "pitch", "roll")})
-    commands = core.sticks_to_commands(sticks, settings)
+    commands = core.sticks_to_commands(sticks, stick_settings(scene))
     return {"throttle": commands.thrust, "yaw": commands.yaw_rate, "pitch": commands.pitch_rate,
             "roll": commands.roll_rate}
 
 
-def air_density(scene):
-    """The air density the drone flies in: brake's while it brakes, else the scene's"""
-    return brake_density if brake_density is not None else scene.drone_physics.air_density
-
-
-def frame_inputs(scene, drone_obj, commands, gravity):
-    """Everything this frame's step is given, keyed as DroneRecording keys it: commands (the four flight axes, keyed
-    as sticks_to_commands() returns them), the scene's physics, the flight mode's leveling and angle limit, and gravity
-    (a vector in the Drone object's space). The ground is at Ground Height in the world: in the drone's space, minus
-    the Drone object's world height, as the rig had it."""
-    drone_physics = scene.drone_physics
-    level, limit = core.flight_mode_params(settings) if settings is not None else (0.0, None)
-    ground = drone_physics.ground_height - drone_obj.matrix_world.translation.z if drone_physics.ground else NO_GROUND
-    return {
-        "thrust": commands["throttle"], "pitch_rate": commands["pitch"], "roll_rate": commands["roll"],
-        "yaw_rate": commands["yaw"], "gravity": tuple(float(c) for c in gravity), "mass": drone_physics.mass,
-        "drag_coefficient": drone_physics.drag_coefficient, "air_density": air_density(scene),
-        "reference_area": drone_physics.reference_area, "ground": ground,
-        "auto_level": level, "angle_limit": NO_ANGLE_LIMIT if limit is None else limit,
-        "approach": 1.0,
-    }
-
-
 def advance(drone_state, inputs, dt, recenter_distance):
-    """One step of dt from drone_state with inputs (frame_inputs()), recentered: once the drone has drifted
-    recenter_distance from the Drone object's origin, the state is moved back onto it, by the shift returned (else
-    None), which the Drone object has to move by so the camera doesn't: far from the origin, float32 vertices would make
-    it shake. Of the step's move only the inputs' "approach" share is made (approach_share(); its velocity and turn
-    whole)"""
+    """One step of dt from drone_state with inputs (keyed as a recording keys them: CHANNELS), recentered: once the
+    drone has drifted recenter_distance from the Drone object's origin, the state is moved back onto it, by the shift
+    returned (else None), which the Drone object has to move by so the camera doesn't: far from the origin, float32
+    vertices would make it shake. Of the step's move only the inputs' "approach" share is made (with auto scale, the
+    core holds a move short of what it measures to: its approach_share(), features.rs), its velocity and turn whole."""
     commands = core.Commands(thrust=inputs["thrust"], pitch_rate=inputs["pitch_rate"], roll_rate=inputs["roll_rate"],
                              yaw_rate=inputs["yaw_rate"])
     params = core.DroneParams(
@@ -339,7 +309,7 @@ def turn_angles(before, after):
 
 
 def trimmed(drone_state, inputs, dt, velocity, orientation):
-    """inputs (keyed as frame_inputs() has them) trimmed so that one step of dt from drone_state (advance()) ends at
+    """inputs (keyed as CHANNELS) trimmed so that one step of dt from drone_state (advance()) ends at
     velocity and orientation: the core's own flight steps every 0.01 s, a recording's replay once a frame, and the two
     part by a step's error each frame. The gravity takes up the velocity's, the rates the turn's: nothing on a
     straight flight, a hundredth of a m/s² while the thrust changes and up to a few percent of the rates in fast turns
@@ -356,58 +326,6 @@ def trimmed(drone_state, inputs, dt, velocity, orientation):
         for name, more in zip(("pitch_rate", "roll_rate", "yaw_rate"), turn.tolist()):
             inputs[name] += more
     return inputs
-
-
-def approach_share(moved, way):
-    """How much of a step's move (moved, world units) is made, with auto scale: all of it, unless it would carry the
-    drone more than MOST_APPROACH of the way to what auto scale measured to at the last tick (way: from the drone to
-    it, along auto scale's Split Axes): then just that far. Auto scale shrinks the drone after the move, by the
-    distance the move left: a move as long as the distance went through what it measures to (a drone grown up to a
-    surface, flying 0.7 of its meters a step at 100 N, came out on the far side of it), and one nearly as long shrank
-    the drone almost to nothing in one step. Held to that share, the drone shrinks no more than twice a step coming in
-    and never gets there, as auto scale keeping up all through the step would have it. A slower move is made exactly
-    as it was. (The core's approach_share(), features.rs: the same in the Godot flight.)"""
-    toward, square = sum(a * b for a, b in zip(moved, way)), sum(a * a for a in way)
-    return MOST_APPROACH * square / toward if toward > MOST_APPROACH * square else 1.0
-
-
-def step_frame(scene, drone_obj, commands, gravity, hud_values=None, way=None):
-    """Fly the drone into the scene's current frame, before it's evaluated: one step of 1 / fps with commands (the
-    four flight axes, keyed as sticks_to_commands() returns them), then the mesh moved there; with way (from the drone
-    to what auto scale measures to, world units), its move held short of it (approach_share(), the share an input of
-    the step like the others: keyed, so a replay makes the same move). Recording, what the HUD
-    shows (hud_values, Recording.key_hud()) is keyed too. Only a step from the
-    frame before: a frame rendered again isn't flight, and a jump (scrubbing, playback starting over) isn't either.
-    A recenter (advance(), at RECENTER_DISTANCE, or the recording's) moves the Drone object by the shift."""
-    global state, frame, recentered
-    if state is None or scene.frame_current == frame:
-        return
-    stepped = scene.frame_current == frame + 1
-    frame = scene.frame_current
-    if not stepped:
-        return
-
-    inputs = frame_inputs(scene, drone_obj, commands, gravity)
-    if recording is not None:
-        dt, recenter_distance = recording.dt, recording.recenter_distance
-    else:
-        dt, recenter_distance = scene.render.fps_base / scene.render.fps, RECENTER_DISTANCE
-    if way is not None:
-        # The move the step would make, in world units (the Drone object's axes and scale)
-        whole, _ = advance(state, inputs, dt, math.inf)
-        local = mathutils.Vector([b - a for a, b in zip(state.position, whole.position)])
-        inputs["approach"] = approach_share(drone_obj.matrix_world.to_3x3() @ local, way)
-    if recording is not None:
-        inputs = recording.key_inputs(frame, inputs)
-    state, shift = advance(state, inputs, dt, recenter_distance)
-    if shift is not None:
-        drone_obj.matrix_world = drone_obj.matrix_world @ mathutils.Matrix.Translation(shift)
-        recentered = (frame, shift)
-    if recording is not None:
-        recording.key_transform(frame)
-        if hud_values is not None:
-            recording.key_hud(frame, hud_values)
-    write(drone_obj, state)
 
 
 def rotation_matrix(orientation):
@@ -544,7 +462,7 @@ class Recording:
         point.interpolation = interpolation
 
     def key_inputs(self, at, inputs):
-        """Key inputs (frame_inputs()) at frame at, and return them as keyed, in float32"""
+        """Key inputs (CHANNELS) at frame at, and return them as keyed, in float32"""
         keyed = {}
         for name, size in CHANNELS:
             values = inputs[name] if size > 1 else (inputs[name],)
@@ -597,7 +515,7 @@ class Recording:
         return int(round(fcurve.keyframe_points[-1].co.x))
 
     def inputs_at(self, at):
-        """The inputs keyed at frame at, as frame_inputs() has them"""
+        """The inputs keyed at frame at (CHANNELS)"""
         inputs = {}
         for name, size in CHANNELS:
             values = []

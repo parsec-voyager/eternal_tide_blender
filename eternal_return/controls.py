@@ -297,7 +297,6 @@ def convert(raw, scene):
     """What each control does, from the raw controls (map_controls()): the core's thrust (N) and rates (rad/s) for
     the four flight controls, a factor a second (1 at rest) for the factor controls, 0 to 1 for orbit and click.
     Also shown in the panel (scene.control_outputs)."""
-    # Once a conversion: the core keeps the settings the physics flies the frame with
     converted = {key: float(value) for key, value in physics.sticks_to_commands(raw, scene).items()}
     parameters = scene.control_settings
     for control in CONTROLS:

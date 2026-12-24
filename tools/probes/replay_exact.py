@@ -6,8 +6,7 @@ make the same way.
 
 Then the flight ends and the timeline plays the recording back, as Blender does: TIMELINE, how far the Drone_Camera's
 drawn place (in the drone's scales) and turn (radians) are from the flight's on each frame, in the world of the
-features scene's Target (Keep Drone at Origin moves both). (The add-on's own flight scales the drone in the ticks after
-a frame, keyed on that frame: its replay shows a frame with the ticks after it.) And how the Drone object's own
+features scene's Target (Keep Drone at Origin moves both). And how the Drone object's own
 transform moved, which the flown drone's motion on it isn't: OBJECT, the frames it moved on."""
 
 import json
@@ -60,8 +59,7 @@ def report(out):
 
     # The timeline played back
     m, scene = LAST["m"], LAST["scene"]
-    if getattr(m, "core_flight", None) is not None:
-        m.core_flight.stop()
+    m.core_flight.stop()
     physics.stop()
     worst_place = worst_turn = 0.0
     for at in sorted(CAMERAS):
