@@ -111,8 +111,9 @@ def make_map(context, obj, tiles_as="quads", tiles=layout.LAYOUT_FACES, smooth=T
         smooth_kind = "loop" if triangles else "catmull_clark"
         # (A rule's rhombs: one at each corner of a quad, 4 of them)
         count = int(tiles) // 4 if rule else int(tiles)
+        # (... and on a smooth surface no open edge: surface.world_of() refuses it. The monkey's eye sockets are open)
         mesh, done = layout.laid_out(obj, max(count, 1), chart=smooth_kind if smooth else "bilinear", merge=merge,
-                                     triangles=triangles)
+                                     triangles=triangles, fill=bool(rule) and smooth)
         if done.get("ring"):
             notes.append("one hole: laid out conformally, every corner regular")
     else:

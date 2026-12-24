@@ -12,7 +12,7 @@ floor's settings, the add-on's constants the builds and the tick use, and where 
   flat-faced map. Its 3D frames as a cells map's (frames_of(): the settings, the pieces and parts.py's constants); the
   host makes the lattice the frames stand on from the faces (the engine's sub_pieces::lattice()), which for faces the
   rule's tiles are cut to (a girih mesh) needs each face's frame's turn and first corner's label (rule_faces()).
-- An endless fractal's map (fractal.py: the Sierpinski tetrahedron, the gem galaxy), written as <name>.fractal.json,
+- An endless fractal's map (fractal.py: the Sierpinski tetrahedron, the Cantor cubes), written as <name>.fractal.json,
   which the host tells by that suffix: its endless settings as the add-on keeps them, its anchor and horizon, the
   levels it may hold (its pool of level objects), the shapes its cells draw (their meshes, each face's tint and
   accent) and what the levels' geometry nodes are given (how far the fog lets them draw, the accent's turn of hue)
@@ -147,7 +147,7 @@ def fractal_of(obj, fractal, endless):
     if modifier is None:
         raise SystemExit(f"{obj.name}: its level objects draw nothing (no geometry nodes)")
     closed, middle = input_value(modifier, "Closed"), input_value(modifier, "Middle")
-    camera_obj = bpy.context.scene.camera or bpy.data.objects.get("Drone_Camera")
+    camera_obj = export_common.start_camera()
     camera = obj.matrix_world.inverted() @ camera_obj.matrix_world.translation if camera_obj is not None else None
     # The map selected (it's what's flown): its scaling config applied first, as the add-on does on a click
     export_common.apply_scaling_config(obj)
@@ -207,8 +207,10 @@ def main():
     tiling = importlib.import_module(PACKAGE + ".tiling")
     parts = importlib.import_module(PACKAGE + ".parts")
     if name is None:
-        maps = [o for o in bpy.data.objects if o.get(surface.PROPERTY) is not None]
-        name = min(maps, key=surface.is_substitution).name
+        if not surfaces:
+            raise SystemExit("EXPORT: no surface map or endless fractal in this file (export_scene.py takes a scene of "
+                             "plain objects, export_earth.py an Earth map)")
+        name = min(surfaces, key=surface.is_substitution).name
     obj = bpy.data.objects[name]
     world = surface.world_of(obj)
     top = world.topology
@@ -246,7 +248,7 @@ def main():
          "counts": ints(counts), "edges": ints(motif.edges[kind]), "paints": ints(motif.paints[kind])}
         for kind, (polygons, counts) in motif.bars.items()]
     floor_color, outline_color, share, palette, paints = ss.colors_of(obj)
-    camera_obj = bpy.context.scene.camera or bpy.data.objects.get("Drone_Camera")
+    camera_obj = export_common.start_camera()
     camera = surface.map_point(obj, camera_obj.matrix_world.translation) if camera_obj is not None else None
     fade = list(ss.setting(obj, "fade") or [])[:2]
     # The map selected (it's what's flown): its scaling config applied first, as the add-on does on a click

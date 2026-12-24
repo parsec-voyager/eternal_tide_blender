@@ -29,6 +29,8 @@ private-details check; never `git push --no-verify`.
   generally, a loose script nothing imports may be one the user runs by hand: ask about that file by name rather than
   folding it into a list of dead code.
 - Godot's ports behave exactly as the add-on's features do; improvements are proposals to the user.
+- Every sound is off until the pilot picks one (the user's, 23 December 2026). A scene saves its Drone Sound as a
+  number (`sound.py`'s `SLOTS`): the numbers never change, so a choice once made stays.
 - `docs/`: [docs/testing.md](docs/testing.md) (what to run for a change, the flight harness, Fly by the Core,
   measuring Blender's frame time, controllers, the harness's gaps) and [docs/maps.md](docs/maps.md) (building and
   editing maps, keeping the user's changes, mass changes, loops and wraps without a jump, drivers, sky and fog). Keep
@@ -99,9 +101,9 @@ drivers, sky and fog) is in [docs/maps.md](docs/maps.md).
 - Mass map changes: an idempotent edit file run by `tools/batch_update.py <edit.py>` (a dry run first, reported, then
   `--save` once the user approves).
 - The user edits the maps built for them: never overwrite their changes. Builds keep a snapshot and carry the user's
-  settings across (`~/blender_scripts/user_settings.py`); ask first.
+  settings across (`tools/map_builds/user_settings.py`); ask first.
 - The user owns the maps' design: show changes as they happen, in small visible steps, and confirm a look before
-  building it. Headless builds call `iteration_log.snapshot()` (`~/blender_scripts/iteration_log.py`) at the end of
+  building it. Headless builds call `iteration_log.snapshot()` (`tools/map_builds/iteration_log.py`) at the end of
   every iteration, so the user can watch the process.
 - `~/blender_tests` holds only what tests need or what shows the code's features: delete flight frames and debug
   dumps once read (never data `.npy` files, such as the Earth's tile indexes); confirm before deleting superseded
