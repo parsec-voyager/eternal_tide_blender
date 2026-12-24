@@ -47,6 +47,7 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   with. Here: `tools/checks/subdivision_check.py` (the engine's smooth surfaces against Blender's own), and for a
   change meant to draw the same, both versions' flights.
 - **Draw handlers, timers or draw order:** the real operator in a UI Blender (below): frame stepping hides them.
+- **Which views the HUD is in, or Add Drone:** `tools/checks/hud_view.py` (a few seconds; in the CI too).
 - **Auto scale or the zoom control:** `tools/checks/zoom_release.py` (about a minute).
 - **Tile Selected Object, or how a floor and its levels are placed:** `tools/checks/new_map_floor.py` (10 s; in the CI
   too).

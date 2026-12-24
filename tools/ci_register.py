@@ -1,11 +1,15 @@
 """The add-on, installed and enabled (CI: .github/workflows/addon.yml), registered as it should be, then off and on again
 without an error: its operators (er.fly among them) and the scene's settings groups there when it's on and gone when
-it's off. And a new scene's Drone Sound is none, each sound under the number scenes have it saved by. Run in Blender
-with --python-exit-code 1:
+it's off. And a new scene's Drone Sound is none, each sound under the number scenes have it saved by. And turned on with
+another version of the core in memory than the one installed, as after an update in an open Blender, it's a panel that
+asks for a restart, not an error, and nothing of the add-on's is left out of the preferences (restart.py). Run in
+Blender with --python-exit-code 1:
 
     Blender -b --python-exit-code 1 --python tools/ci_register.py
 
 Prints REGISTER ok or raises."""
+
+import sys
 
 import addon_utils
 import bpy
@@ -34,6 +38,34 @@ def check_sounds():
         assert numbers.get(number) in files, f"Drone Sound {number} is {numbers.get(number)}, not {files[-1]}"
 
 
+def turned(on, name):
+    """The add-on turned off or on, its modules forgotten when off, as Blender does for an update"""
+    if on:
+        assert addon_utils.enable(name) is not None, "the add-on didn't turn on"
+        return
+    addon_utils.disable(name)
+    for module in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+        del sys.modules[module]
+
+
+def check_restart(name):
+    """The add-on turned on over an older core, then over its own again"""
+    native = sys.modules["eternal_return_core"]._native
+    version = native.__version__
+    turned(False, name)
+    native.__version__ = "0.1.0"
+    turned(True, name)
+    check(False)
+    assert hasattr(bpy.types, "ER_PT_Restart") and not hasattr(bpy.types, "ER_PT_UI"), "no panel asks for a restart"
+    assert name in bpy.context.preferences.addons, "the add-on is out of the preferences"
+    turned(False, name)
+    assert not hasattr(bpy.types, "ER_PT_Restart"), "the restart's panel is left behind"
+    native.__version__ = version
+    turned(True, name)
+    check(True)
+    assert hasattr(bpy.types, "ER_PT_UI") and not hasattr(bpy.types, "ER_PT_Restart"), "the add-on's panel is missing"
+
+
 names = [name for name in bpy.context.preferences.addons.keys() if name.endswith("eternal_return")]
 assert names, f"the add-on isn't enabled: {list(bpy.context.preferences.addons.keys())}"
 name = names[0]
@@ -43,4 +75,6 @@ addon_utils.disable(name, default_set=True)
 check(False)
 addon_utils.enable(name, default_set=True)
 check(True)
-print(f"REGISTER ok: {name}, {len(GROUPS)} settings groups and {len(OPERATORS)} operators, off and on again")
+check_restart(name)
+print(f"REGISTER ok: {name}, {len(GROUPS)} settings groups and {len(OPERATORS)} operators, off and on again, and over "
+      "an older core")
