@@ -418,9 +418,7 @@ class FlightFeatures:
             hud.set_readings({**readings, **self.host_readings(shown, unit)})
 
         # Last, with the camera where the core left it: the maps' builds round it
-        camera_matrix = get_camera_matrix()
-        self.refresh_fractals(camera_matrix.translation, camera_matrix)
-        self.settle_parts(camera_matrix)
+        self.settle_maps()
 
     def keep_scale_limits(self, control_settings):
         """min_scale and max_scale as the tick finds them, within the add-on's own limits, and the loop factor at most
@@ -490,9 +488,14 @@ class FlightFeatures:
         core_flight.host_loops(); the core's scene loop is off there), its loops once the drone's scale is past the
         limits (loop_to_limits(): the core's float64 flight is never held at them, as Godot's host flies a map); then
         the recenters of endless, sphere and surface maps (recenter_endless())."""
+        before = get_camera_matrix()
         if on_map:
             self.loop_to_limits()
         self.recenter_endless()
+        # (or this frame is drawn with the maps' levels still where the drone had them before the move, a loop's size
+        # off: the next tick, which settles them too, comes after it)
+        if get_camera_matrix() != before:
+            self.settle_maps()
 
     def held_limits(self, selected):
         """On a map whose world loops (core_flight.host_loops()), before each of the core's frames: where the add-on
@@ -1117,9 +1120,17 @@ class FlightFeatures:
             return [selected_obj] if anchored_map(selected_obj) is not None else []
         return sphere.sphere_objects(bpy.context.scene) + surface.surface_objects(bpy.context.scene)
 
+    def settle_maps(self):
+        """The maps brought round the camera where it is now, at the tick's end and after a map's own move (map_moves()):
+        the endless fractals' level objects (refresh_fractals()), and the sphere and surface maps' levels
+        (settle_parts())"""
+        camera_matrix = get_camera_matrix()
+        self.refresh_fractals(camera_matrix.translation, camera_matrix)
+        self.settle_parts(camera_matrix)
+
     def settle_parts(self, camera_matrix):
-        """At the end of the tick, with the camera where it ended up: the surface maps' floors (surface.settle()), and
-        the sphere and surface maps' 3D parts built, placed and sunk (parts.settle())"""
+        """The surface maps' floors settled round the camera (surface.settle()), and the sphere and surface maps' 3D
+        parts built, placed and sunk (parts.settle())"""
         for obj in self.sphere_maps():
             surface.settle(obj, camera_matrix.translation, start=False)
             if parts.is_parts(obj):

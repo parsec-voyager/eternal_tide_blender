@@ -42,7 +42,9 @@ bug counts as fixed, the test gaps) are in the engine repo's `docs/testing.md`; 
   `tools/copies_check.py` (on GitHub too), no map needed. After a change to the rules' format, its `--record` for the
   engine's own test.
 - **Loops, wraps, anchors or recenters:** the same flights' SEAM and POP events, then the frames themselves (a floor
-  rebuild's POP is the harness's, not the map's).
+  rebuild's POP is the harness's, not the map's). And a dive with `--timing --probe tools/probes/loop_frames.py`: the
+  frames a map loops or recenters in, as they're drawn (the seams' pictures settle the maps first, which hid that each
+  loop flown by the core showed the map a loop's size off for a frame).
 - **What a surface map draws, where the drone is on it, its loops:** the engine's (the engine repo's
   `crates/surface` and `crates/engine`), and so are its tests; the add-on kept no second version of it to compare
   with. Here: `tools/checks/subdivision_check.py` (the engine's smooth surfaces against Blender's own), and for a
