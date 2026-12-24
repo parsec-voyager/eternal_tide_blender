@@ -185,7 +185,7 @@ def center_vector(obj, camera_world):
 
 def crossing(obj, start_world, end_world):
     """If a move from start to end (world space) crosses the surface, the heights of its ends over it (world units,
-    signed), else None (see ER_OT_Fly.stop_at_surface())"""
+    signed), else None (see Surroundings.crossing())"""
     heights = flown_of(obj).crossing(obj[STATE], map_point(obj, start_world), map_point(obj, end_world))
     if heights is None:
         return None

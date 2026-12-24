@@ -1265,7 +1265,7 @@ def center_vector(obj, camera_world):
 
 def crossing(obj, start_world, end_world):
     """If a move from start to end (world space) crosses the sphere's surface, the heights of its ends above it (world
-    units, signed), else None (see ER_OT_Fly.stop_at_surface()). With 3D tiles, their ground under the start,
+    units, signed), else None (see Surroundings.crossing()). With 3D tiles, their ground under the start,
     where they're drawn, taken as level across the move, and at the bottom of their dives a clip_start of the drone
     camera over it: their dives stop (loop_factor()), and there, flying on into the ground brought the drone within
     its clip_start of it, which hid it."""
@@ -1334,7 +1334,7 @@ def lens_reach(obj, world):
 
 def floor_move(obj, camera_world):
     """The move (world space) that takes a drone camera at camera_world out of the floor over the sphere's 3D tiles,
-    floor_of() meters over their ground where drawn, or None if it isn't in it (see ER_OT_Fly.stop_at_surface()).
+    floor_of() meters over their ground where drawn, or None if it isn't in it (see Surroundings.crossing()).
     The least move out (the core's Ground::floor_move()): flown into the floor at a slant, what's left of the flight is
     its part along it, so the drone glides along the ground, up and down slopes and along cliffs.
 

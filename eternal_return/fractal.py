@@ -423,7 +423,7 @@ MARCH_STEPS = 8
 
 def crossing(obj, start_world, end_world):
     """If flying from start_world to end_world goes through a drawn shape, how far along it that is from each end (in
-    the map's units), for stop_at_surface(). Otherwise None. Marched from the start by the distance to the closest
+    the map's units), for Surroundings.crossing(). Otherwise None. Marched from the start by the distance to the closest
     shape each time, which nothing drawn is nearer than, so it can't step past one. Each step's shapes are what's
     drawn seen from there. A flight shorter than half the distance at its start can't reach anything, which is nearly
     every tick's."""
