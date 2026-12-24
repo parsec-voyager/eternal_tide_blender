@@ -126,7 +126,7 @@ the user has flown this one (the engine repo's TODO.md, 6c). It needs a Blender 
   against per-tick physics; off, byte-identical): its scenarios (with TILTED, LONGER, MOVED and MORE: recordings,
   parented drones, Ground, a moving target, the camera's limits, Wrap, altitude), its map dives (when named), those
   recorded (`darb_record sphere_record mandelbrot_record`) and those with Wrap on (`sphere_wrapped plane_wrapped`,
-  each about as its dive without), and `plane_ride` (a drone at its Max Scale on a turning carrier: no loops). A
+  ranges no dive leaves: each line exactly its dive's without), and `plane_ride` (a drone at its Max Scale on a turning carrier: no loops). A
   recording must say `REPLAY exact` and its TIMELINE about 0. The `plane_` ones need `tools/make_test_maps.py`'s
   endless plane.
   Known: `scale_up_moved_stale` about 9.75%; `lens_clip_bounded` 10.7% (the clip); `gems_dive` ends a loop apart; the

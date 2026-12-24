@@ -88,10 +88,13 @@ for _name, _dive in RECORDED.items():
 # The same dives with Wrap turned on once the map is clicked, whose config turns it off (tools/probes/
 # settings_change.py), and no Pivot: its ranges are about the map's object, the anchor's point, near the drone. The core
 # measured them from the map's center, as far off as the map is deep: a sphere's dive jumped about and got a tenth as
-# deep, and over the endless plane, 200 levels deep, the camera was at NaN.
+# deep, and over the endless plane, 200 levels deep, the camera was at NaN. The ranges are wide enough for every dive
+# (WIDE_WRAP), so about the right pivot nothing wraps and each flight's line is its plain dive's: at the add-on's 10
+# units, a drone 23 units off a globe wrapped at every loop, into the globe or past it, and a flight by the add-on and
+# one by the core soon had nothing in common.
 WRAPPED = {"sphere_wrapped": "sphere_dive", "plane_wrapped": "plane_dive"}
 for _name, _dive in WRAPPED.items():
-    MAPS[_name] = (MAPS[_dive][0], dict(MAPS[_dive][1], duration=8.0))
+    MAPS[_name] = MAPS[_dive]
 # A drone at rest at the most its scale may be, on a carrier that turns over a looping map: its scale comes back from the
 # carrier's space a rounding over the most, and flown by the core it looped up and down for that (6 times in 2 s)
 RIDDEN = {"plane_ride": "plane_dive"}
@@ -138,6 +141,8 @@ RIDE = lambda carrier, **more: dict({"probes": ("parented",), "env": {"CARRIER":
                                      "duration": 3.0}, **more)
 # (Wrap turned on once the flight's click is made, its config having turned it off: tools/probes/settings_change.py)
 WRAP = {"SETTINGS": json.dumps({"wrap": True, "wrap_custom_pivot": False})}
+WIDE_WRAP = {"SETTINGS": json.dumps({"wrap": True, "wrap_custom_pivot": False, "wrap_split_axes": False,
+                                     "wrap_range": [-1000.0, 1000.0]})}
 PHYSICS = lambda **physics: {"DRONE_PHYSICS": json.dumps(physics)}
 # Flights of their own, name: their plan (settings, sticks, duration, other_settings, start: START's unless given), the
 # control_axes they map, probes, and what the probes read from the environment
@@ -342,7 +347,7 @@ def fly_map(name, path, plan, work, baseline):
     with open(plan_path, "w") as f:
         json.dump(plan, f)
     probes = ("replay_exact",) if name in RECORDED else ("settings_change",) if name in WRAPPED else ()
-    env = WRAP if name in WRAPPED else None
+    env = WIDE_WRAP if name in WRAPPED else None
     if name in RIDDEN:
         probes, env = ("parented",), {"CARRIER": "turn"}
     addon = fly(REPO, scene, plan_path, os.path.join(work, name + "_addon"), False, probes, env)
